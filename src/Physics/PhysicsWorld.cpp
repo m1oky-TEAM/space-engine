@@ -190,14 +190,18 @@ void PhysicsWorld::StepSimulation(const std::shared_ptr<DataModelRoot>& dataMode
     float subDt = clampedDt / static_cast<float>(kSubSteps);
     if (subDt <= 0.0f) return;
 
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> collidedPairs;
+
     for (int step = 0; step < kSubSteps; ++step) {
         for (auto& part : parts) {
             if (part->anchored() || part->name() == "Baseplate") {
                 part->velocity = {0.0f, 0.0f, 0.0f};
+                part->accumulatedForce = {0.0f, 0.0f, 0.0f};
                 continue;
             }
 
-            part->velocity += m_Gravity * subDt;
+            const float mass = std::max(part->size().x * part->size().y * part->size().z, 0.1f);
+            part->velocity += (m_Gravity + part->accumulatedForce * (1.0f / mass)) * subDt;
             if (m_Constrain2DPlane) {
                 part->velocity.z = 0.0f;
             }
@@ -235,8 +239,25 @@ void PhysicsWorld::StepSimulation(const std::shared_ptr<DataModelRoot>& dataMode
                 SATContactManifold manifold = TestSATBoxVsBox(*parts[i], *parts[j]);
                 if (manifold.intersecting) {
                     ResolveImpulseAndFriction(*parts[i], *parts[j], manifold);
+                    if (m_OnCollision) {
+                        auto pairId = std::make_pair(parts[i]->uuid(), parts[j]->uuid());
+                        if (std::find(collidedPairs.begin(), collidedPairs.end(), pairId) == collidedPairs.end()) {
+                            collidedPairs.push_back(pairId);
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    for (auto& part : parts) {
+        part->accumulatedForce = {0.0f, 0.0f, 0.0f};
+    }
+
+    if (m_OnCollision) {
+        for (const auto& pairId : collidedPairs) {
+            m_OnCollision(pairId.first, pairId.second);
+            m_OnCollision(pairId.second, pairId.first);
         }
     }
 }

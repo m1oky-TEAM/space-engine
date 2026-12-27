@@ -9,17 +9,22 @@
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShowEvent>
 #include <QStackedWidget>
+#include <QThread>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace SpaceEngine::UI {
@@ -99,6 +104,15 @@ void MainWindow::BuildMenus() {
     m_InsertMenu->addAction(StudioIcons::Get(IconKind::Sphere, QColor("#E6E6E6"), 14),   QStringLiteral("Sphere"),   this, [this]() { if (!m_ActiveIsWebStudio) m_Editor->SpawnPrimitive("Sphere"); });
     m_InsertMenu->addAction(StudioIcons::Get(IconKind::Cylinder, QColor("#E6E6E6"), 14), QStringLiteral("Cylinder"), this, [this]() { if (!m_ActiveIsWebStudio) m_Editor->SpawnPrimitive("Cylinder"); });
     m_InsertMenu->addAction(StudioIcons::Get(IconKind::Wedge, QColor("#E6E6E6"), 14),    QStringLiteral("Wedge"),    this, [this]() { if (!m_ActiveIsWebStudio) m_Editor->SpawnPrimitive("Wedge"); });
+    m_InsertMenu->addSeparator();
+    m_InsertMenu->addAction(StudioIcons::Get(IconKind::Lighting, QColor("#E6E6E6"), 14), QStringLiteral("Point Light"), this, [this]() { if (!m_ActiveIsWebStudio) m_Editor->SpawnLight(SE_LIGHT_POINT); });
+    m_InsertMenu->addAction(StudioIcons::Get(IconKind::Lighting, QColor("#E6E6E6"), 14), QStringLiteral("Spot Light"),  this, [this]() { if (!m_ActiveIsWebStudio) m_Editor->SpawnLight(SE_LIGHT_SPOT); });
+
+    m_BuildMenu = menuBar()->addMenu(QStringLiteral("Build"));
+    m_BuildMenu->addAction(StudioIcons::Get(IconKind::Code, QColor("#E6E6E6"), 14),
+                           QStringLiteral("Compile to C++ Executable..."),
+                           QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B),
+                           this, &MainWindow::OpenCompileCppDialog);
 
     m_ViewMenu = menuBar()->addMenu(QStringLiteral("View"));
     m_ActionShowGrid = m_ViewMenu->addAction(QStringLiteral("Show Grid"));
@@ -173,6 +187,7 @@ void MainWindow::OpenProjectInEditor() {
 
     if (m_EditMenu) m_EditMenu->menuAction()->setVisible(!m_ActiveIsWebStudio);
     if (m_InsertMenu) m_InsertMenu->menuAction()->setVisible(!m_ActiveIsWebStudio);
+    if (m_BuildMenu) m_BuildMenu->menuAction()->setVisible(!m_ActiveIsWebStudio);
     if (m_ViewMenu) m_ViewMenu->menuAction()->setVisible(!m_ActiveIsWebStudio);
     if (m_ActionCapturePreview) m_ActionCapturePreview->setVisible(!m_ActiveIsWebStudio);
 
@@ -311,6 +326,94 @@ void MainWindow::OpenSourceControlDialog() {
     connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
 
     refresh();
+    dlg.exec();
+}
+
+void MainWindow::OpenCompileCppDialog() {
+    if (!m_Engine || !se_project_is_open(m_Engine)) return;
+    if (m_Editor) {
+        m_Editor->SaveProjectAndPreview();
+    }
+
+    SEProjectInfo proj{};
+    if (se_project_get_info(m_Engine, &proj) != SE_OK) return;
+    const QString projectRoot = QString::fromUtf8(proj.rootPath);
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Compile to Native C++ Executable"));
+    dlg.resize(680, 440);
+    DeepBlackTheme::ApplyNativeDarkTitleBar(&dlg);
+
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(16, 16, 16, 16);
+    lay->setSpacing(10);
+
+    auto* headerLbl = new QLabel(QStringLiteral("Проект: %1  (%2)").arg(QString::fromUtf8(proj.name), projectRoot), &dlg);
+    headerLbl->setProperty("role", "mono-secondary");
+    headerLbl->setWordWrap(true);
+    lay->addWidget(headerLbl);
+
+    auto* statusLbl = new QLabel(QStringLiteral("Сборка Release C++20 бинарника..."), &dlg);
+    statusLbl->setFont(DeepBlackTheme::MonoFont(10, QFont::Medium));
+    lay->addWidget(statusLbl);
+
+    auto* logView = new QPlainTextEdit(&dlg);
+    logView->setReadOnly(true);
+    logView->setFont(DeepBlackTheme::MonoFont(9));
+    lay->addWidget(logView, 1);
+
+    auto* btnRow = new QHBoxLayout();
+    auto* openFolderBtn = new QPushButton(QStringLiteral("Открыть папку dist/"), &dlg);
+    openFolderBtn->setEnabled(false);
+    auto* closeBtn = new QPushButton(QStringLiteral("Закрыть"), &dlg);
+    closeBtn->setEnabled(false);
+    closeBtn->setProperty("variant", "primary");
+    btnRow->addWidget(openFolderBtn);
+    btnRow->addStretch(1);
+    btnRow->addWidget(closeBtn);
+    lay->addLayout(btnRow);
+
+    QString builtExePath;
+    connect(openFolderBtn, &QPushButton::clicked, &dlg, [&builtExePath]() {
+        if (!builtExePath.isEmpty()) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(builtExePath).absolutePath()));
+        }
+    });
+    connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+
+    auto* worker = QThread::create([this, projectRoot, logView, statusLbl, openFolderBtn, closeBtn, &builtExePath]() {
+        auto cb = [](const char* line, void* ud) {
+            auto* view = static_cast<QPlainTextEdit*>(ud);
+            const QString qline = QString::fromUtf8(line ? line : "");
+            QMetaObject::invokeMethod(view, [view, qline]() {
+                view->appendPlainText(qline);
+            }, Qt::QueuedConnection);
+        };
+        char outExe[512]{};
+        const QByteArray rootUtf8 = projectRoot.toUtf8();
+        SEStatus st = se_project_build_cpp(m_Engine, rootUtf8.constData(), "", cb, logView, outExe, sizeof(outExe));
+        const QString exeStr = QString::fromUtf8(outExe);
+        const QString errStr = QString::fromUtf8(se_get_last_error(m_Engine));
+
+        QMetaObject::invokeMethod(statusLbl, [statusLbl, openFolderBtn, closeBtn, &builtExePath, st, exeStr, errStr]() {
+            closeBtn->setEnabled(true);
+            if (st == SE_OK) {
+                builtExePath = exeStr;
+                openFolderBtn->setEnabled(true);
+                statusLbl->setText(QStringLiteral("Готово: %1").arg(exeStr));
+                statusLbl->setStyleSheet(QStringLiteral("color: #4FA368;"));
+            } else {
+                statusLbl->setText(QStringLiteral("Ошибка сборки: %1").arg(errStr));
+                statusLbl->setStyleSheet(QStringLiteral("color: #C94A4A;"));
+            }
+        }, Qt::QueuedConnection);
+    });
+
+    connect(&dlg, &QDialog::finished, worker, [worker]() {
+        if (worker->isRunning()) worker->wait();
+        worker->deleteLater();
+    });
+    worker->start();
     dlg.exec();
 }
 

@@ -162,6 +162,44 @@ public:
                     m_layerOrder = std::clamp(*i, -100, 100);
                 }
             });
+        registerProperty("Metallic",
+            [this]() -> PropertyValue { return m_metallic; },
+            [this](const PropertyValue& v) {
+                if (auto* f = std::get_if<float>(&v)) {
+                    m_metallic = std::clamp(*f, 0.0f, 1.0f);
+                }
+            });
+        registerProperty("AO",
+            [this]() -> PropertyValue { return m_ao; },
+            [this](const PropertyValue& v) {
+                if (auto* f = std::get_if<float>(&v)) {
+                    m_ao = std::clamp(*f, 0.0f, 1.0f);
+                }
+            });
+        registerProperty("EmissiveColor",
+            [this]() -> PropertyValue { return m_emissiveColor; },
+            [this](const PropertyValue& v) {
+                if (auto* c = std::get_if<Vec3>(&v)) setEmissiveColor(*c);
+            });
+        registerProperty("EmissiveStrength",
+            [this]() -> PropertyValue { return m_emissiveStrength; },
+            [this](const PropertyValue& v) {
+                if (auto* f = std::get_if<float>(&v)) {
+                    m_emissiveStrength = std::clamp(*f, 0.0f, 20.0f);
+                }
+            });
+        registerProperty("NormalMapPath",
+            [this]() -> PropertyValue { return m_normalMapPath; },
+            [this](const PropertyValue& v) {
+                if (auto* s = std::get_if<std::string>(&v)) m_normalMapPath = *s;
+            });
+        registerProperty("NormalStrength",
+            [this]() -> PropertyValue { return m_normalStrength; },
+            [this](const PropertyValue& v) {
+                if (auto* f = std::get_if<float>(&v)) {
+                    m_normalStrength = std::clamp(*f, 0.0f, 2.0f);
+                }
+            });
     }
 
     Vec3 position() const { return m_position; }
@@ -188,13 +226,60 @@ public:
     float roughness() const { return m_roughness; }
     void setRoughness(float r) { m_roughness = std::clamp(r, 0.04f, 1.0f); }
 
+    float metallic() const { return m_metallic; }
+    void setMetallic(float m) { m_metallic = std::clamp(m, 0.0f, 1.0f); }
+
+    float ao() const { return m_ao; }
+    void setAo(float a) { m_ao = std::clamp(a, 0.0f, 1.0f); }
+
+    Vec3 emissiveColor() const { return m_emissiveColor; }
+    void setEmissiveColor(const Vec3& c) {
+        m_emissiveColor = {
+            std::clamp(c.x, 0.0f, 1.0f),
+            std::clamp(c.y, 0.0f, 1.0f),
+            std::clamp(c.z, 0.0f, 1.0f)
+        };
+    }
+
+    float emissiveStrength() const { return m_emissiveStrength; }
+    void setEmissiveStrength(float s) { m_emissiveStrength = std::clamp(s, 0.0f, 20.0f); }
+
+    const std::string& normalMapPath() const { return m_normalMapPath; }
+    void setNormalMapPath(const std::string& p) { m_normalMapPath = p; }
+
+    float normalStrength() const { return m_normalStrength; }
+    void setNormalStrength(float s) { m_normalStrength = std::clamp(s, 0.0f, 2.0f); }
+
     int layerOrder() const { return m_layerOrder; }
     void setLayerOrder(int layer) { m_layerOrder = std::clamp(layer, -100, 100); }
 
     const std::string& shape() const { return m_shape; }
     void setShape(const std::string& s) { m_shape = s; }
 
+    int scriptLanguage() const { return m_scriptLanguage; }
+    void setScriptLanguage(int lang) { m_scriptLanguage = std::clamp(lang, 0, 3); }
+
+    const std::string& scriptPath() const { return m_scriptPath; }
+    void setScriptPath(const std::string& path) { m_scriptPath = path; }
+
+    bool scriptEnabled() const { return m_scriptEnabled; }
+    void setScriptEnabled(bool enabled) { m_scriptEnabled = enabled; }
+
+    // NetworkObject component (Roblox-style replication)
+    std::uint64_t netId() const { return m_netId != 0 ? m_netId : uuid(); }
+    void setNetId(std::uint64_t id) { m_netId = id; }
+
+    std::uint32_t ownerPeerId() const { return m_ownerPeerId; }
+    void setOwnerPeerId(std::uint32_t peer) { m_ownerPeerId = peer; }
+
+    bool replicateTransform() const { return m_replicateTransform; }
+    void setReplicateTransform(bool r) { m_replicateTransform = r; }
+
+    bool replicateProperties() const { return m_replicateProperties; }
+    void setReplicateProperties(bool r) { m_replicateProperties = r; }
+
     Vec3 velocity{0.0f, 0.0f, 0.0f};
+    Vec3 accumulatedForce{0.0f, 0.0f, 0.0f};
 
 private:
     std::string m_shape = "Cube";
@@ -204,7 +289,101 @@ private:
     Vec3 m_color{0.63f, 0.64f, 0.65f};
     bool m_anchored = false;
     float m_roughness = 0.35f;
+    float m_metallic = 0.0f;
+    float m_ao = 1.0f;
+    Vec3 m_emissiveColor{0.0f, 0.0f, 0.0f};
+    float m_emissiveStrength = 0.0f;
+    std::string m_normalMapPath;
+    float m_normalStrength = 1.0f;
     int m_layerOrder = 0;
+    int m_scriptLanguage = 0; // 0=None, 1=Cpp, 2=Python, 3=CSharp
+    std::string m_scriptPath;
+    bool m_scriptEnabled = true;
+    std::uint64_t m_netId = 0;
+    std::uint32_t m_ownerPeerId = 0;
+    bool m_replicateTransform = true;
+    bool m_replicateProperties = true;
+};
+
+class LightInstance : public Instance {
+public:
+    LightInstance(std::string name, std::uint64_t uuid, int lightType = 1)
+        : Instance(std::move(name), "Light", uuid), m_lightType(std::clamp(lightType, 0, 2)) {
+        registerProperty("LightType",
+            [this]() -> PropertyValue { return m_lightType; },
+            [this](const PropertyValue& v) { if (auto* i = std::get_if<int>(&v)) setLightType(*i); });
+        registerProperty("Position",
+            [this]() -> PropertyValue { return m_position; },
+            [this](const PropertyValue& v) { if (auto* p = std::get_if<Vec3>(&v)) m_position = *p; });
+        registerProperty("Direction",
+            [this]() -> PropertyValue { return m_direction; },
+            [this](const PropertyValue& v) { if (auto* d = std::get_if<Vec3>(&v)) setDirection(*d); });
+        registerProperty("Color",
+            [this]() -> PropertyValue { return m_color; },
+            [this](const PropertyValue& v) { if (auto* c = std::get_if<Vec3>(&v)) setColor(*c); });
+        registerProperty("Intensity",
+            [this]() -> PropertyValue { return m_intensity; },
+            [this](const PropertyValue& v) { if (auto* f = std::get_if<float>(&v)) setIntensity(*f); });
+        registerProperty("Range",
+            [this]() -> PropertyValue { return m_range; },
+            [this](const PropertyValue& v) { if (auto* f = std::get_if<float>(&v)) setRange(*f); });
+        registerProperty("Enabled",
+            [this]() -> PropertyValue { return m_enabled; },
+            [this](const PropertyValue& v) { if (auto* b = std::get_if<bool>(&v)) m_enabled = *b; });
+    }
+
+    int lightType() const { return m_lightType; }
+    void setLightType(int t) { m_lightType = std::clamp(t, 0, 2); }
+
+    Vec3 position() const { return m_position; }
+    void setPosition(const Vec3& p) { m_position = p; }
+
+    Vec3 direction() const { return m_direction; }
+    void setDirection(const Vec3& d) {
+        const float len = d.length();
+        m_direction = (len > 1e-4f) ? (d * (1.0f / len)) : Vec3{0.0f, -1.0f, 0.0f};
+    }
+
+    Vec3 color() const { return m_color; }
+    void setColor(const Vec3& c) {
+        m_color = {
+            std::clamp(c.x, 0.0f, 1.0f),
+            std::clamp(c.y, 0.0f, 1.0f),
+            std::clamp(c.z, 0.0f, 1.0f)
+        };
+    }
+
+    float intensity() const { return m_intensity; }
+    void setIntensity(float i) { m_intensity = std::clamp(i, 0.0f, 50.0f); }
+
+    float range() const { return m_range; }
+    void setRange(float r) { m_range = std::clamp(r, 0.5f, 200.0f); }
+
+    float innerConeDeg() const { return m_innerConeDeg; }
+    void setInnerConeDeg(float d) {
+        m_innerConeDeg = std::clamp(d, 1.0f, 85.0f);
+        if (m_outerConeDeg < m_innerConeDeg + 1.0f) m_outerConeDeg = std::clamp(m_innerConeDeg + 1.0f, 2.0f, 89.0f);
+    }
+
+    float outerConeDeg() const { return m_outerConeDeg; }
+    void setOuterConeDeg(float d) {
+        m_outerConeDeg = std::clamp(d, 2.0f, 89.0f);
+        if (m_innerConeDeg > m_outerConeDeg - 1.0f) m_innerConeDeg = std::clamp(m_outerConeDeg - 1.0f, 1.0f, 85.0f);
+    }
+
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool e) { m_enabled = e; }
+
+private:
+    int m_lightType = 1; // 0=Directional, 1=Point, 2=Spot
+    Vec3 m_position{0.0f, 6.0f, 0.0f};
+    Vec3 m_direction{0.0f, -1.0f, 0.0f};
+    Vec3 m_color{1.0f, 0.94f, 0.84f};
+    float m_intensity = 8.0f;
+    float m_range = 20.0f;
+    float m_innerConeDeg = 20.0f;
+    float m_outerConeDeg = 35.0f;
+    bool m_enabled = true;
 };
 
 class LightingService : public Instance {
@@ -263,6 +442,9 @@ public:
 
         m_players = std::make_shared<Instance>("Players", "Players", 5);
         m_players->setParent(shared_from_this());
+
+        m_serverStorage = std::make_shared<Instance>("ServerStorage", "ServerStorage", 6);
+        m_serverStorage->setParent(shared_from_this());
     }
 
     std::uint64_t allocateUuid() {
@@ -282,12 +464,14 @@ public:
     std::shared_ptr<LightingService> lighting() const { return m_lighting; }
     std::shared_ptr<Instance> replicatedStorage() const { return m_replicatedStorage; }
     std::shared_ptr<Instance> players() const { return m_players; }
+    std::shared_ptr<Instance> serverStorage() const { return m_serverStorage; }
 
 private:
     std::shared_ptr<Instance> m_workspace;
     std::shared_ptr<LightingService> m_lighting;
     std::shared_ptr<Instance> m_replicatedStorage;
     std::shared_ptr<Instance> m_players;
+    std::shared_ptr<Instance> m_serverStorage;
     std::uint64_t m_nextUuid = 1000;
 };
 

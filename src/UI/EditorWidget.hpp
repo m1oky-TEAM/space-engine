@@ -11,6 +11,8 @@ class QDoubleSpinBox;
 class QFrame;
 class QLabel;
 class QLineEdit;
+class QPlainTextEdit;
+class QProcess;
 class QPushButton;
 class QSpinBox;
 class QSplitter;
@@ -35,6 +37,7 @@ public:
     bool SaveProjectAndPreview(QString* outError = nullptr);
     bool CapturePreviewOnly();
     void SpawnPrimitive(const QString& shape);
+    void SpawnLight(SELightType lightType);
     void DuplicateSelected();
     void DeleteSelected();
     void ResetCamera();
@@ -56,7 +59,9 @@ signals:
 private:
     QWidget* BuildToolbar();
     QWidget* BuildStatusBar();
+    QWidget* BuildScriptConsole();
     QWidget* BuildTemplateInspector();
+    void RefreshScriptConsole();
     QWidget* BuildVideoSimPanel();
     QWidget* BuildShowcasePanel();
 
@@ -67,12 +72,19 @@ private:
     void SyncTemplateInspectorFromEngine();
     void UpdateFFmpegPanelStatus();
     void OnExportVideoClicked();
+    void OpenHostJoinDialog();
+    void StopMultiplayerTestClients();
+    void RefreshNetworkDiagnostics();
 
     SEEngineHandle* m_Engine = nullptr;
     bool m_SyncingControls = false;
 
     QSplitter* m_MainSplitter = nullptr;
+    QSplitter* m_LeftSplitter = nullptr;
     QSplitter* m_RightSplitter = nullptr;
+    QPlainTextEdit* m_ScriptConsoleView = nullptr;
+    QLabel* m_ScriptRuntimeLabel = nullptr;
+    std::size_t m_LastConsoleLogCount = 0;
 
     ViewportWidget*   m_Viewport = nullptr;
     ExplorerWidget*   m_Explorer = nullptr;
@@ -89,6 +101,8 @@ private:
     QToolButton* m_PlayBtn = nullptr;
     QToolButton* m_PauseBtn = nullptr;
     QToolButton* m_StopBtn = nullptr;
+    QComboBox*   m_PlayModeCombo = nullptr;
+    QVector<QProcess*> m_TestClientProcs;
 
     QLabel*      m_ModeBadge = nullptr;
     QLabel*      m_FormatBadge = nullptr;
@@ -99,6 +113,7 @@ private:
     QToolButton* m_ShowcaseTurntableBtn = nullptr;
     QToolButton* m_SaveBtn = nullptr;
     QToolButton* m_HubBtn = nullptr;
+    QComboBox*   m_QualityCombo = nullptr;
 
     // Template-specific inspector (only visible for Video & Showcase)
     QFrame*         m_TemplatePanelFrame = nullptr;
@@ -122,6 +137,7 @@ private:
     QLabel*      m_StatusRenderLabel = nullptr;
     QLabel*      m_StatusResLabel = nullptr;
     QLabel*      m_StatusTemplateLabel = nullptr;
+    QLabel*      m_StatusNetLabel = nullptr;
     QPushButton* m_StatusGitBtn = nullptr;
     QToolButton* m_StatusHotkeysBtn = nullptr;
 };

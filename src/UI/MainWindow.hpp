@@ -34,6 +34,7 @@ private:
     void BuildMenus();
     void UpdateWindowTitle();
     void OpenSourceControlDialog();
+    void OpenCompileCppDialog();
     void CloseActiveWorkspace();
 
     SEEngineHandle* m_Engine = nullptr;
@@ -45,6 +46,7 @@ private:
 
     QMenu* m_EditMenu = nullptr;
     QMenu* m_InsertMenu = nullptr;
+    QMenu* m_BuildMenu = nullptr;
     QMenu* m_ViewMenu = nullptr;
     QAction* m_ActionSave = nullptr;
     QAction* m_ActionCapturePreview = nullptr;

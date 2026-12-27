@@ -13,9 +13,9 @@ find_package(OpenGL REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets Svg)
 
 # ==============================================================================
-# 1. Pure C++ Core Shared Library with C ABI (zero Qt / GLFW dependency)
+# 1. Pure C++20 Standalone Runtime Library (ZERO Qt / ImGui / Editor dependency)
 # ==============================================================================
-set(CORE_SOURCES
+set(RUNTIME_SOURCES
     src/Audio/AudioPipeline.cpp
     src/Camera/EditorCamera.cpp
     src/Graphics/ShadowMap.cpp
@@ -23,6 +23,54 @@ set(CORE_SOURCES
     src/Graphics/SceneRenderer.cpp
     src/Physics/PhysicsWorld.cpp
     src/Project/ProjectManager.cpp
+    src/Scripting/ScriptManager.cpp
+    src/Networking/NetworkEngine.cpp
+)
+
+add_library(space_runtime SHARED
+    ${RUNTIME_SOURCES}
+    src/Runtime/SpaceRuntimeCAPI.cpp
+)
+
+target_compile_definitions(space_runtime
+    PRIVATE
+        SPACE_RUNTIME_EXPORTS
+        SPACE_SCRIPT_API_EXPORTS
+        $<$<BOOL:${WIN32}>:NOMINMAX>
+        $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN>
+)
+
+target_include_directories(space_runtime
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/Engine
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_include_directories(space_runtime SYSTEM PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs
+)
+
+target_link_libraries(space_runtime
+    PRIVATE
+        OpenGL::GL
+        $<$<BOOL:${WIN32}>:ws2_32>
+        $<$<NOT:$<BOOL:${WIN32}>>:${CMAKE_DL_LIBS}>
+)
+
+if(MSVC)
+    target_compile_options(space_runtime PRIVATE /W4 /utf-8 /permissive-)
+else()
+    target_compile_options(space_runtime PRIVATE -Wall -Wextra -fvisibility=hidden)
+endif()
+
+# ==============================================================================
+# 2. Pure C++ Core Shared Library with C ABI (Editor Core + Optional ImGui Debug)
+# ==============================================================================
+set(CORE_SOURCES
+    ${RUNTIME_SOURCES}
+    src/Project/CppProjectBuilder.cpp
     src/Core/EngineSession.cpp
 )
 
@@ -50,6 +98,7 @@ add_library(space_engine_core SHARED ${CORE_SOURCES})
 target_compile_definitions(space_engine_core
     PRIVATE
         SPACE_ENGINE_CORE_EXPORTS
+        SPACE_SCRIPT_API_EXPORTS
         $<$<BOOL:${SPACE_ENGINE_ENABLE_IMGUI_DEBUG}>:SPACE_ENGINE_ENABLE_IMGUI_DEBUG>
         $<$<BOOL:${WIN32}>:NOMINMAX>
         $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN>
@@ -58,6 +107,7 @@ target_compile_definitions(space_engine_core
 target_include_directories(space_engine_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Engine
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -69,6 +119,7 @@ target_include_directories(space_engine_core SYSTEM PRIVATE
 target_link_libraries(space_engine_core
     PRIVATE
         OpenGL::GL
+        $<$<BOOL:${WIN32}>:ws2_32>
         $<$<BOOL:${SPACE_ENGINE_ENABLE_IMGUI_DEBUG}>:imgui_debug_overlay>
         $<$<NOT:$<BOOL:${WIN32}>>:${CMAKE_DL_LIBS}>
 )

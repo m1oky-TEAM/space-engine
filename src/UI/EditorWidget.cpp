@@ -6,8 +6,10 @@
 #include "StudioIcons.hpp"
 #include "ViewportWidget.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -18,6 +20,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -73,7 +77,14 @@ EditorWidget::EditorWidget(SEEngineHandle* engine, QWidget* parent)
     m_MainSplitter->setChildrenCollapsible(false);
     m_MainSplitter->setHandleWidth(1);
 
-    m_Viewport = new ViewportWidget(m_Engine, m_MainSplitter);
+    m_LeftSplitter = new QSplitter(Qt::Vertical, m_MainSplitter);
+    m_LeftSplitter->setChildrenCollapsible(false);
+    m_LeftSplitter->setHandleWidth(1);
+    m_Viewport = new ViewportWidget(m_Engine, m_LeftSplitter);
+    m_LeftSplitter->addWidget(m_Viewport);
+    m_LeftSplitter->addWidget(BuildScriptConsole());
+    m_LeftSplitter->setStretchFactor(0, 5);
+    m_LeftSplitter->setStretchFactor(1, 1);
 
     m_RightSplitter = new QSplitter(Qt::Vertical, m_MainSplitter);
     m_RightSplitter->setChildrenCollapsible(false);
@@ -91,7 +102,7 @@ EditorWidget::EditorWidget(SEEngineHandle* engine, QWidget* parent)
     m_RightSplitter->setStretchFactor(1, 5);
     m_RightSplitter->setStretchFactor(2, 3);
 
-    m_MainSplitter->addWidget(m_Viewport);
+    m_MainSplitter->addWidget(m_LeftSplitter);
     m_MainSplitter->addWidget(m_RightSplitter);
     m_MainSplitter->setStretchFactor(0, 4);
     m_MainSplitter->setStretchFactor(1, 1);
@@ -100,6 +111,10 @@ EditorWidget::EditorWidget(SEEngineHandle* engine, QWidget* parent)
     root->addWidget(BuildStatusBar());
 
     // Wire signals cleanly
+    connect(m_Properties, &PropertiesWidget::scriptsReloaded, this, [this]() {
+        RefreshScriptConsole();
+        RefreshNetworkDiagnostics();
+    });
     connect(m_Explorer, &ExplorerWidget::selectionChanged, this, [this](quint64) {
         m_Properties->RefreshFromSelection();
         m_Viewport->TriggerRepaint();
@@ -146,6 +161,8 @@ EditorWidget::EditorWidget(SEEngineHandle* engine, QWidget* parent)
                 m_StatusResLabel->setText(QStringLiteral("VP %1x%2").arg(stats.viewportWidth).arg(stats.viewportHeight));
             }
         }
+        RefreshScriptConsole();
+        RefreshNetworkDiagnostics();
     });
 
     ResetLayout();
@@ -223,8 +240,32 @@ QWidget* EditorWidget::BuildToolbar() {
 
     connect(m_PlayBtn, &QToolButton::clicked, this, [this]() {
         if (!m_Engine) return;
+        const int mode = m_PlayModeCombo ? m_PlayModeCombo->currentData().toInt() : 0;
+        if (mode >= 1 && mode <= 4) {
+            SaveProjectAndPreview();
+            SEProjectInfo info{};
+            if (se_project_get_info(m_Engine, &info) == SE_OK) {
+                if (se_net_start_server(m_Engine, 27015, 16, 60) != SE_OK) {
+                    QMessageBox::warning(this, QStringLiteral("Multiplayer Server"),
+                                         QString::fromUtf8(se_get_last_error(m_Engine)));
+                    return;
+                }
+                StopMultiplayerTestClients();
+                const QString exe = QCoreApplication::applicationFilePath();
+                const QString proj = QString::fromUtf8(info.rootPath);
+                for (int i = 0; i < mode; ++i) {
+                    auto* proc = new QProcess(this);
+                    proc->start(exe, {QStringLiteral("--client"), proj, QStringLiteral("127.0.0.1"), QStringLiteral("27015")});
+                    m_TestClientProcs.push_back(proc);
+                }
+            }
+        } else if (mode == 99) {
+            OpenHostJoinDialog();
+            return;
+        }
         se_sim_set_state(m_Engine, SE_SIM_PLAY);
         SyncSimButtons(SE_SIM_PLAY);
+        RefreshNetworkDiagnostics();
     });
     connect(m_PauseBtn, &QToolButton::clicked, this, [this]() {
         if (!m_Engine) return;
@@ -235,15 +276,49 @@ QWidget* EditorWidget::BuildToolbar() {
     });
     connect(m_StopBtn, &QToolButton::clicked, this, [this]() {
         if (!m_Engine) return;
+        StopMultiplayerTestClients();
+        se_net_stop(m_Engine);
         se_sim_set_state(m_Engine, SE_SIM_EDIT);
         SyncSimButtons(SE_SIM_EDIT);
+        m_Explorer->RefreshTree();
         m_Properties->RefreshFromSelection();
         m_Viewport->TriggerRepaint();
+        RefreshNetworkDiagnostics();
     });
+
+    m_PlayModeCombo = new QComboBox(bar);
+    m_PlayModeCombo->setFont(DeepBlackTheme::MonoFont(8));
+    m_PlayModeCombo->setFixedWidth(134);
+    m_PlayModeCombo->setToolTip(QStringLiteral("Режим запуска (Play Solo / Local Server + Clients / Host & Join)"));
+    m_PlayModeCombo->addItem(QStringLiteral("Play Solo"), 0);
+    m_PlayModeCombo->addItem(QStringLiteral("Server + 1 Client"), 1);
+    m_PlayModeCombo->addItem(QStringLiteral("Server + 2 Clients"), 2);
+    m_PlayModeCombo->addItem(QStringLiteral("Server + 3 Clients"), 3);
+    m_PlayModeCombo->addItem(QStringLiteral("Server + 4 Clients"), 4);
+    m_PlayModeCombo->addItem(QStringLiteral("Host / Join IP..."), 99);
 
     row->addWidget(m_PlayBtn);
     row->addWidget(m_PauseBtn);
     row->addWidget(m_StopBtn);
+    row->addWidget(m_PlayModeCombo);
+    row->addWidget(MakeVDivider(bar));
+
+    // Quality preset selector (Low / Medium / High)
+    m_QualityCombo = new QComboBox(bar);
+    m_QualityCombo->setFont(DeepBlackTheme::MonoFont(8));
+    m_QualityCombo->setFixedWidth(92);
+    m_QualityCombo->setToolTip(QStringLiteral("Качество 3D-рендера (PBR / CSM / Bloom / SSAO)"));
+    m_QualityCombo->addItem(QStringLiteral("Low"), static_cast<int>(SE_QUALITY_LOW));
+    m_QualityCombo->addItem(QStringLiteral("Medium"), static_cast<int>(SE_QUALITY_MEDIUM));
+    m_QualityCombo->addItem(QStringLiteral("High"), static_cast<int>(SE_QUALITY_HIGH));
+    m_QualityCombo->setCurrentIndex(2);
+    connect(m_QualityCombo, &QComboBox::currentIndexChanged, this, [this]() {
+        if (m_SyncingControls || !m_Engine) return;
+        const auto q = static_cast<SERenderQuality>(m_QualityCombo->currentData().toInt());
+        se_renderer_set_quality(m_Engine, q);
+        m_Viewport->TriggerRepaint();
+    });
+    row->addWidget(m_QualityCombo);
     row->addWidget(MakeVDivider(bar));
 
     // Group 4: Mode indicator, frame format, and template-specific actions
@@ -605,6 +680,11 @@ QWidget* EditorWidget::BuildStatusBar() {
     m_StatusTemplateLabel->setProperty("role", "mono-secondary");
     m_StatusTemplateLabel->setFont(DeepBlackTheme::MonoFont(8));
 
+    m_StatusNetLabel = new QLabel(QStringLiteral("NET: Solo"), bar);
+    m_StatusNetLabel->setProperty("role", "mono-secondary");
+    m_StatusNetLabel->setFont(DeepBlackTheme::MonoFont(8));
+    m_StatusNetLabel->setToolTip(QStringLiteral("Сетевая диагностика (Роль / Игроки / Пинг / Пакеты в сек)"));
+
     m_StatusGitBtn = new QPushButton(StudioIcons::Get(IconKind::Git, QColor("#888888"), 12),
                                      QStringLiteral(" Git"), bar);
     m_StatusGitBtn->setProperty("variant", "ghost");
@@ -622,6 +702,8 @@ QWidget* EditorWidget::BuildStatusBar() {
     });
 
     row->addWidget(m_StatusFpsLabel);
+    row->addWidget(MakeVDivider(bar));
+    row->addWidget(m_StatusNetLabel);
     row->addWidget(MakeVDivider(bar));
     row->addWidget(m_StatusRenderLabel);
     row->addWidget(MakeVDivider(bar));
@@ -870,6 +952,211 @@ void EditorWidget::DuplicateSelected() {
         m_Properties->RefreshFromSelection();
         m_Viewport->TriggerRepaint();
     }
+}
+
+void EditorWidget::SpawnLight(SELightType lightType) {
+    if (!m_Engine) return;
+    se_scene_spawn_light(m_Engine, lightType);
+    m_Explorer->RefreshTree();
+    m_Properties->RefreshFromSelection();
+    m_Viewport->TriggerRepaint();
+}
+
+QWidget* EditorWidget::BuildScriptConsole() {
+    auto* panel = new QFrame(this);
+    panel->setObjectName("PanelSurface");
+    panel->setMinimumHeight(110);
+
+    auto* lay = new QVBoxLayout(panel);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+
+    auto* hdr = new QWidget(panel);
+    auto* hrow = new QHBoxLayout(hdr);
+    hrow->setContentsMargins(10, 4, 10, 4);
+    hrow->setSpacing(8);
+
+    auto* title = new QLabel(QStringLiteral("SCRIPT CONSOLE"), hdr);
+    title->setProperty("role", "section-title");
+
+    m_ScriptRuntimeLabel = new QLabel(hdr);
+    m_ScriptRuntimeLabel->setProperty("role", "mono-secondary");
+    m_ScriptRuntimeLabel->setFont(DeepBlackTheme::MonoFont(8));
+
+    auto* reloadBtn = new QPushButton(QStringLiteral("Reload Scripts"), hdr);
+    reloadBtn->setFixedHeight(22);
+    connect(reloadBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_Engine) return;
+        se_script_reload_all(m_Engine);
+        RefreshScriptConsole();
+        RefreshNetworkDiagnostics();
+    });
+
+    auto* clearBtn = new QPushButton(QStringLiteral("Clear"), hdr);
+    clearBtn->setFixedHeight(22);
+    connect(clearBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_Engine) return;
+        se_script_clear_logs(m_Engine);
+        m_LastConsoleLogCount = 0;
+        if (m_ScriptConsoleView) m_ScriptConsoleView->clear();
+    });
+
+    hrow->addWidget(title);
+    hrow->addWidget(m_ScriptRuntimeLabel, 1);
+    hrow->addWidget(reloadBtn);
+    hrow->addWidget(clearBtn);
+    lay->addWidget(hdr);
+
+    auto* div = new QFrame(panel);
+    div->setObjectName("DividerH");
+    lay->addWidget(div);
+
+    m_ScriptConsoleView = new QPlainTextEdit(panel);
+    m_ScriptConsoleView->setReadOnly(true);
+    m_ScriptConsoleView->setFont(DeepBlackTheme::MonoFont(9));
+    m_ScriptConsoleView->setStyleSheet(QStringLiteral(
+        "QPlainTextEdit { background-color: #050505; color: #F0F0F0; border: none; padding: 6px; }"
+    ));
+    lay->addWidget(m_ScriptConsoleView, 1);
+
+    RefreshScriptConsole();
+    return panel;
+}
+
+void EditorWidget::RefreshScriptConsole() {
+    if (!m_Engine || !m_ScriptConsoleView) return;
+
+    if (m_ScriptRuntimeLabel && m_ScriptRuntimeLabel->text().isEmpty()) {
+        SEScriptRuntimeStatus st{};
+        if (se_script_get_runtime_status(m_Engine, &st) == SE_OK) {
+            m_ScriptRuntimeLabel->setText(
+                QStringLiteral("C++: %1  |  Py: %2  |  C#: %3")
+                    .arg(st.cppAvailable ? QStringLiteral("OK") : QStringLiteral("N/A"))
+                    .arg(st.pythonAvailable ? QStringLiteral("OK") : QStringLiteral("N/A"))
+                    .arg(st.csharpAvailable ? QStringLiteral("OK") : QStringLiteral("No .NET SDK")));
+            m_ScriptRuntimeLabel->setToolTip(
+                QStringLiteral("C++: %1\nPython: %2\nC#: %3")
+                    .arg(QString::fromUtf8(st.cppSummary),
+                         QString::fromUtf8(st.pythonSummary),
+                         QString::fromUtf8(st.csharpSummary)));
+        }
+    }
+
+    const std::size_t count = se_script_get_log_count(m_Engine);
+    if (count == m_LastConsoleLogCount) return;
+    if (count < m_LastConsoleLogCount) {
+        m_ScriptConsoleView->clear();
+        m_LastConsoleLogCount = 0;
+    }
+    for (std::size_t i = m_LastConsoleLogCount; i < count; ++i) {
+        SEScriptLogEntry e{};
+        if (se_script_get_log_entry(m_Engine, i, &e) == SE_OK) {
+            const char* tag = (e.level == 2) ? "[ERROR] " : (e.level == 1) ? "[WARN]  " : "[INFO]  ";
+            m_ScriptConsoleView->appendPlainText(QString::fromUtf8(tag) + QString::fromUtf8(e.message));
+        }
+    }
+    m_LastConsoleLogCount = count;
+}
+
+void EditorWidget::StopMultiplayerTestClients() {
+    for (QProcess* p : m_TestClientProcs) {
+        if (!p) continue;
+        if (p->state() != QProcess::NotRunning) {
+            p->terminate();
+            if (!p->waitForFinished(800)) p->kill();
+        }
+        p->deleteLater();
+    }
+    m_TestClientProcs.clear();
+}
+
+void EditorWidget::RefreshNetworkDiagnostics() {
+    if (!m_Engine || !m_StatusNetLabel) return;
+    SENetStats ns{};
+    if (se_net_get_stats(m_Engine, &ns) != SE_OK) return;
+
+    if (ns.role == SE_NET_SERVER) {
+        m_StatusNetLabel->setText(
+            QStringLiteral("NET: Server :%1 | %2P | %3/%4 pkt/s")
+                .arg(ns.port).arg(ns.playerCount).arg(ns.packetsSentPerSec).arg(ns.packetsRecvPerSec));
+        m_StatusNetLabel->setStyleSheet(QStringLiteral("color: #4FA368;"));
+    } else if (ns.role == SE_NET_CLIENT) {
+        if (ns.connected) {
+            m_StatusNetLabel->setText(
+                QStringLiteral("NET: Client #%1 | %2P | %3 ms | %4/%5 pkt/s")
+                    .arg(ns.localPeerId).arg(ns.playerCount)
+                    .arg(ns.pingMs, 0, 'f', 1)
+                    .arg(ns.packetsSentPerSec).arg(ns.packetsRecvPerSec));
+            m_StatusNetLabel->setStyleSheet(QStringLiteral("color: #4A82C9;"));
+        } else {
+            m_StatusNetLabel->setText(QStringLiteral("NET: Connecting %1...").arg(QString::fromUtf8(ns.endpointLabel)));
+            m_StatusNetLabel->setStyleSheet(QStringLiteral("color: #D9A74A;"));
+        }
+    } else {
+        m_StatusNetLabel->setText(QStringLiteral("NET: Solo"));
+        m_StatusNetLabel->setStyleSheet(QString());
+    }
+}
+
+void EditorWidget::OpenHostJoinDialog() {
+    if (!m_Engine) return;
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Multiplayer — Host / Join"));
+    dlg.resize(400, 200);
+    DeepBlackTheme::ApplyNativeDarkTitleBar(&dlg);
+
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(16, 16, 16, 16);
+    lay->setSpacing(10);
+
+    auto* form = new QGridLayout();
+    form->setSpacing(8);
+    form->addWidget(new QLabel(QStringLiteral("IP-адрес:"), &dlg), 0, 0);
+    auto* ipEdit = new QLineEdit(QStringLiteral("127.0.0.1"), &dlg);
+    ipEdit->setFont(DeepBlackTheme::MonoFont(9));
+    form->addWidget(ipEdit, 0, 1);
+
+    form->addWidget(new QLabel(QStringLiteral("UDP Порт:"), &dlg), 1, 0);
+    auto* portSpin = new QSpinBox(&dlg);
+    portSpin->setRange(1024, 65535);
+    portSpin->setValue(27015);
+    portSpin->setFont(DeepBlackTheme::MonoFont(9));
+    form->addWidget(portSpin, 1, 1);
+    lay->addLayout(form);
+
+    auto* btnRow = new QHBoxLayout();
+    auto* hostBtn = new QPushButton(QStringLiteral("Host Server"), &dlg);
+    hostBtn->setProperty("variant", "primary");
+    auto* joinBtn = new QPushButton(QStringLiteral("Join Server"), &dlg);
+    auto* cancelBtn = new QPushButton(QStringLiteral("Отмена"), &dlg);
+    btnRow->addWidget(hostBtn);
+    btnRow->addWidget(joinBtn);
+    btnRow->addStretch(1);
+    btnRow->addWidget(cancelBtn);
+    lay->addLayout(btnRow);
+
+    connect(hostBtn, &QPushButton::clicked, &dlg, [&]() {
+        if (se_net_start_server(m_Engine, static_cast<uint16_t>(portSpin->value()), 16, 60) != SE_OK) {
+            QMessageBox::warning(&dlg, QStringLiteral("Host Server"), QString::fromUtf8(se_get_last_error(m_Engine)));
+            return;
+        }
+        se_sim_set_state(m_Engine, SE_SIM_PLAY);
+        SyncSimButtons(SE_SIM_PLAY);
+        RefreshNetworkDiagnostics();
+        dlg.accept();
+    });
+    connect(joinBtn, &QPushButton::clicked, &dlg, [&]() {
+        if (se_net_connect_client(m_Engine, ipEdit->text().trimmed().toUtf8().constData(), static_cast<uint16_t>(portSpin->value())) != SE_OK) {
+            QMessageBox::warning(&dlg, QStringLiteral("Join Server"), QString::fromUtf8(se_get_last_error(m_Engine)));
+            return;
+        }
+        se_sim_set_state(m_Engine, SE_SIM_PLAY);
+        SyncSimButtons(SE_SIM_PLAY);
+        RefreshNetworkDiagnostics();
+        dlg.accept();
+    });
+    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    dlg.exec();
 }
 
 void EditorWidget::DeleteSelected() {

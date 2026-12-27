@@ -35,7 +35,9 @@ void PrintUsage() {
         << "  space_engine_cli build-audio <projectDir> [--fps 60] [--provider auto|local|f5-tts|fish-speech|silero|piper|edge-tts|elevenlabs]\n"
         << "  space_engine_cli mix-audio <projectDir> [--fps 60]\n"
         << "  space_engine_cli qa-capture <projectDir> [--step 5] [--no-contact-sheet] [--cleanup]\n"
-        << "  space_engine_cli export-mp4 <projectDir> <output.mp4> [--width 1920] [--height 1080] [--fps 60] [--bitrate 12000] [--workers 0]\n";
+        << "  space_engine_cli export-mp4 <projectDir> <output.mp4> [--width 1920] [--height 1080] [--fps 60] [--bitrate 12000] [--workers 0]\n"
+        << "  space_engine_cli build-cpp <projectDir> [--out <exportDir>]\n"
+        << "  space_engine_cli serve <projectDir> [--port 27015] [--tickrate 60] [--max-clients 16]\n";
 }
 
 int DumpAiContext() {
@@ -207,6 +209,63 @@ int main(int argc, char* argv[]) {
             return 5;
         }
         std::cout << "[OK] Exported MP4: " << outMp4 << "\n";
+        return 0;
+    }
+
+    if (cmd == "build-cpp") {
+        if (argc < 3) {
+            std::cerr << "[ERROR] build-cpp requires <projectDir> [--out <exportDir>]\n";
+            return 1;
+        }
+        std::string dir = argv[2];
+        std::string outDir;
+        for (int i = 3; i + 1 < argc; i += 2) {
+            if (std::string(argv[i]) == "--out") outDir = argv[i + 1];
+        }
+        auto logCb = [](const char* line, void*) {
+            if (line) std::cout << line << "\n";
+        };
+        char exePath[512]{};
+        SEStatus st = se_project_build_cpp(eng.handle, dir.c_str(), outDir.c_str(), logCb, nullptr, exePath, sizeof(exePath));
+        if (st != SE_OK) {
+            std::cerr << "[ERROR] " << se_get_last_error(eng.handle) << "\n";
+            return 6;
+        }
+        std::cout << "[OK] Standalone native C++ executable built: " << exePath << "\n";
+        return 0;
+    }
+
+    if (cmd == "serve") {
+        if (argc < 3) {
+            std::cerr << "[ERROR] serve requires <projectDir> [--port 27015] [--tickrate 60]\n";
+            return 1;
+        }
+        std::string dir = argv[2];
+        int port = 27015, tickRate = 60, maxClients = 16;
+        for (int i = 3; i + 1 < argc; i += 2) {
+            std::string f = argv[i];
+            if (f == "--port") port = std::atoi(argv[i + 1]);
+            else if (f == "--tickrate") tickRate = std::atoi(argv[i + 1]);
+            else if (f == "--max-clients") maxClients = std::atoi(argv[i + 1]);
+        }
+        SEProjectInfo pInfo{};
+        if (se_project_open(eng.handle, dir.c_str(), &pInfo) != SE_OK) {
+            std::cerr << "[ERROR] " << se_get_last_error(eng.handle) << "\n";
+            return 7;
+        }
+        if (se_net_start_server(eng.handle, static_cast<uint16_t>(port), static_cast<uint32_t>(maxClients), static_cast<uint32_t>(tickRate)) != SE_OK) {
+            std::cerr << "[ERROR] " << se_get_last_error(eng.handle) << "\n";
+            return 8;
+        }
+        se_sim_set_state(eng.handle, SE_SIM_PLAY);
+        std::cout << "[SpaceEngine Dedicated Server] Serving '" << pInfo.name << "' on UDP port " << port << " (" << tickRate << " Hz). Press Ctrl+C to stop.\n";
+        const float dt = 1.0f / static_cast<float>(tickRate > 0 ? tickRate : 60);
+        for (;;) {
+            se_sim_step(eng.handle, dt);
+#ifdef _WIN32
+            Sleep(static_cast<DWORD>(1000 / (tickRate > 0 ? tickRate : 60)));
+#endif
+        }
         return 0;
     }
 

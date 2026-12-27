@@ -7,6 +7,8 @@
 #include "../Graphics/SceneRenderer.hpp"
 #include "../Physics/PhysicsWorld.hpp"
 #include "../Project/ProjectManager.hpp"
+#include "../Scripting/ScriptManager.hpp"
+#include "../Networking/NetworkEngine.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -48,6 +50,11 @@ public:
     void SetImGuiDebugVisible(bool visible) { m_Renderer.SetImGuiDebugVisible(visible); }
     bool IsImGuiDebugVisible() const { return m_Renderer.IsImGuiDebugVisible(); }
 
+    void SetRenderQuality(SERenderQuality q) { m_RenderQuality = q; }
+    SERenderQuality GetRenderQuality() const { return m_RenderQuality; }
+    void SetPostProcessParams(const SEPostProcessParams& p) { m_PostParams = p; }
+    SEPostProcessParams GetPostProcessParams() const { return m_PostParams; }
+
     // Camera & lighting presets
     void ResetCamera();
     void UpdateCamera(const SECameraInput& input);
@@ -79,14 +86,45 @@ public:
     std::uint64_t GetSelectedUuid() const { return m_SelectedUuid; }
     void SetSelectedUuid(std::uint64_t uuid);
     std::uint64_t SpawnPart(const std::string& shape);
+    std::uint64_t SpawnLight(SELightType lightType);
     std::uint64_t DuplicateNode(std::uint64_t uuid);
     SEStatus DeleteNode(std::uint64_t uuid);
     SEStatus RenameNode(std::uint64_t uuid, const std::string& newName);
 
     SEStatus GetPartState(std::uint64_t uuid, SEPartState* outState) const;
     SEStatus SetPartState(const SEPartState& state);
+    SEStatus GetLightState(std::uint64_t uuid, SELightState* outState) const;
+    SEStatus SetLightState(const SELightState& state);
     SEStatus GetLightingState(SELightingState* outState) const;
     SEStatus SetLightingState(const SELightingState& state);
+
+    SEStatus BuildCppProject(const std::string& projectDirUtf8,
+                             const std::string& outputDirOverrideUtf8,
+                             SEBuildLogCallback logCb,
+                             void* userData,
+                             std::string& outExePathUtf8);
+
+    // Multi-language scripting (C++, Python, C#)
+    SEStatus ReloadAllScripts();
+    SEStatus CreateScriptTemplate(int32_t language, const std::string& name, std::string& outRelPath);
+    SEStatus GetScriptRuntimeStatus(SEScriptRuntimeStatus* outStatus) const;
+    std::size_t GetScriptLogCount() const;
+    SEStatus GetScriptLogEntry(std::size_t index, SEScriptLogEntry* outEntry) const;
+    void ClearScriptLogs();
+    void SetInputKeyState(int32_t keyCode, bool down);
+    void SetInputMouseDelta(float dx, float dy);
+
+    // Authoritative Client-Server Multiplayer
+    SEStatus NetStartServer(uint16_t port, uint32_t maxClients, uint32_t tickRateHz);
+    SEStatus NetConnectClient(const std::string& ipUtf8, uint16_t port);
+    void     NetStop();
+    void     NetPoll(float dtSeconds);
+    SEStatus NetSendClientInput(float moveX, float moveY, float moveZ, float yawDeg, uint32_t buttons);
+    SEStatus NetGetStats(SENetStats* outStats) const;
+    SEStatus NetFireServer(const std::string& eventName, const std::string& payload);
+    SEStatus NetFireClient(uint32_t peerId, const std::string& eventName, const std::string& payload);
+    SEStatus NetFireAllClients(const std::string& eventName, const std::string& payload);
+    void     NetSetEventCallbacks(SENetServerEventCb serverCb, SENetClientEventCb clientCb, void* userData);
 
     // Video export & Web Animation Studio pipelines
     SEStatus ExportVideoMp4(const std::string& outputMp4PathUtf8,
@@ -112,6 +150,12 @@ private:
     Camera::EditorCamera   m_Camera;
     Physics::PhysicsWorld  m_Physics;
     Graphics::SceneRenderer m_Renderer;
+    Scripting::ScriptManager m_Scripts;
+    Networking::NetworkEngine m_Network;
+    SENetServerEventCb m_UserServerEventCb = nullptr;
+    SENetClientEventCb m_UserClientEventCb = nullptr;
+    void* m_UserNetEventData = nullptr;
+    float m_FixedTimeAccum = 0.0f;
 
     SESimulationState m_SimState = SE_SIM_EDIT;
     std::uint64_t m_SelectedUuid = 0;
@@ -130,6 +174,8 @@ private:
     Core::Vec2 m_DragStartMouse{};
 
     Core::Vec3 m_LightTint{1.35f, 1.28f, 1.18f};
+    SERenderQuality m_RenderQuality = SE_QUALITY_HIGH;
+    SEPostProcessParams m_PostParams{1, 1.05f, 0.35f, 1, 0.45f, 1.0f};
     mutable std::vector<SENodeInfo> m_NodeCache;
     std::string m_LastError;
 };

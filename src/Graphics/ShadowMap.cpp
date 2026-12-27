@@ -95,11 +95,19 @@ bool GLProcs::Initialize(SEGLProcLoader customLoader, void* userData) {
 
     LoadGLProc(GetUniformLocation,             customLoader, userData, "glGetUniformLocation");
     LoadGLProc(UniformMatrix4fv,               customLoader, userData, "glUniformMatrix4fv");
+    LoadGLProc(Uniform2f,                      customLoader, userData, "glUniform2f");
     LoadGLProc(Uniform3f,                      customLoader, userData, "glUniform3f");
+    LoadGLProc(Uniform4f,                      customLoader, userData, "glUniform4f");
+    LoadGLProc(Uniform3fv,                     customLoader, userData, "glUniform3fv");
+    LoadGLProc(Uniform4fv,                     customLoader, userData, "glUniform4fv");
+    LoadGLProc(Uniform1fv,                     customLoader, userData, "glUniform1fv");
+    LoadGLProc(Uniform1iv,                     customLoader, userData, "glUniform1iv");
     LoadGLProc(Uniform1i,                      customLoader, userData, "glUniform1i");
     LoadGLProc(Uniform1f,                      customLoader, userData, "glUniform1f");
     LoadGLProc(ActiveTexture,                  customLoader, userData, "glActiveTexture");
     LoadGLProc(GenerateMipmap,                 customLoader, userData, "glGenerateMipmap");
+    LoadGLProc(DrawBuffers,                    customLoader, userData, "glDrawBuffers");
+    LoadGLProc(TexImage2DMultisample,          customLoader, userData, "glTexImage2DMultisample");
 
     return IsValid();
 }
@@ -233,63 +241,72 @@ ShadowMap::~ShadowMap() {
 
 void ShadowMap::Shutdown() {
     auto& gl = GetGL();
-    if (m_DepthTexture) {
-        glDeleteTextures(1, &m_DepthTexture);
-        m_DepthTexture = 0;
-    }
-    if (m_FBO && gl.DeleteFramebuffers) {
-        gl.DeleteFramebuffers(1, &m_FBO);
-        m_FBO = 0;
+    for (int i = 0; i < kCascadeCount; ++i) {
+        if (m_DepthTextures[i]) {
+            glDeleteTextures(1, &m_DepthTextures[i]);
+            m_DepthTextures[i] = 0;
+        }
+        if (m_FBOs[i] && gl.DeleteFramebuffers) {
+            gl.DeleteFramebuffers(1, &m_FBOs[i]);
+            m_FBOs[i] = 0;
+        }
     }
     if (m_DepthShaderProgram && gl.DeleteProgram) {
         gl.DeleteProgram(m_DepthShaderProgram);
         m_DepthShaderProgram = 0;
     }
+    m_LocLightSpace = -1;
+    m_LocModel = -1;
 }
 
-bool ShadowMap::AllocateDepthBuffer(std::uint32_t resolution) {
+bool ShadowMap::AllocateDepthBuffers(std::uint32_t resolution) {
     auto& gl = GetGL();
     if (!gl.IsValid()) return false;
 
     resolution = std::clamp(resolution, 512u, 4096u);
     m_Resolution = resolution;
 
-    if (m_DepthTexture) {
-        glDeleteTextures(1, &m_DepthTexture);
-        m_DepthTexture = 0;
+    for (int i = 0; i < kCascadeCount; ++i) {
+        if (m_DepthTextures[i]) {
+            glDeleteTextures(1, &m_DepthTextures[i]);
+            m_DepthTextures[i] = 0;
+        }
+        if (m_FBOs[i]) {
+            gl.DeleteFramebuffers(1, &m_FBOs[i]);
+            m_FBOs[i] = 0;
+        }
+
+        gl.GenFramebuffers(1, &m_FBOs[i]);
+        glGenTextures(1, &m_DepthTextures[i]);
+        glBindTexture(GL_TEXTURE_2D, m_DepthTextures[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24,
+                     static_cast<GLsizei>(m_Resolution), static_cast<GLsizei>(m_Resolution), 0,
+                     GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        const float borderCol[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderCol);
+
+        gl.BindFramebuffer(GL_FRAMEBUFFER, m_FBOs[i]);
+        gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_DepthTextures[i], 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        GLenum status = gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
+        gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            return false;
+        }
     }
-    if (m_FBO) {
-        gl.DeleteFramebuffers(1, &m_FBO);
-        m_FBO = 0;
-    }
-
-    gl.GenFramebuffers(1, &m_FBO);
-    glGenTextures(1, &m_DepthTexture);
-    glBindTexture(GL_TEXTURE_2D, m_DepthTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24,
-                 static_cast<GLsizei>(m_Resolution), static_cast<GLsizei>(m_Resolution), 0,
-                 GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
-    const float borderCol[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderCol);
-
-    gl.BindFramebuffer(GL_FRAMEBUFFER, m_FBO);
-    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_DepthTexture, 0);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
-    GLenum status = gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
-    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-    return status == GL_FRAMEBUFFER_COMPLETE;
+    return true;
 }
 
 bool ShadowMap::Initialize(std::uint32_t resolution, std::string* outError) {
     Shutdown();
-    if (!AllocateDepthBuffer(resolution)) {
-        if (outError) *outError = "Failed to create shadow map framebuffer";
+    if (!AllocateDepthBuffers(resolution)) {
+        if (outError) *outError = "Failed to create cascaded shadow map framebuffers";
         return false;
     }
 
@@ -311,16 +328,20 @@ void main() {
         return false;
     }
 
-    UpdateLightSpaceMatrix({0.0f, 0.0f, 0.0f}, 45.0f);
+    auto& gl = GetGL();
+    m_LocLightSpace = gl.GetUniformLocation(m_DepthShaderProgram, "uLightSpaceMatrix");
+    m_LocModel = gl.GetUniformLocation(m_DepthShaderProgram, "uModel");
+
+    UpdateLightSpaceMatrix({0.0f, 0.0f, 0.0f}, 24.0f, 95.0f);
     return true;
 }
 
 bool ShadowMap::SetResolution(std::uint32_t resolution, std::string* outError) {
-    if (resolution == m_Resolution && m_FBO != 0 && m_DepthTexture != 0) {
+    if (resolution == m_Resolution && m_FBOs[0] != 0 && m_DepthTextures[0] != 0) {
         return true;
     }
-    if (!AllocateDepthBuffer(resolution)) {
-        if (outError) *outError = "Failed to resize shadow map framebuffer";
+    if (!AllocateDepthBuffers(resolution)) {
+        if (outError) *outError = "Failed to resize cascaded shadow map framebuffers";
         return false;
     }
     return true;
@@ -343,20 +364,39 @@ void ShadowMap::UpdateLightFromClockTime(float clockTimeHours) {
     m_LightDirection = Vec3{azimuthX, -elevation, azimuthZ}.normalized();
 }
 
-void ShadowMap::UpdateLightSpaceMatrix(const Vec3& sceneCenter, float orthoRadius) {
-    Vec3 lightPos = sceneCenter - m_LightDirection * 60.0f;
+Mat4 ShadowMap::BuildSnappedOrthoMatrix(const Vec3& sceneCenter, float orthoRadius) const {
+    const float dist = orthoRadius * 2.2f + 25.0f;
+    Vec3 lightPos = sceneCenter - m_LightDirection * dist;
     Mat4 lightView = MakeLookAt(lightPos, sceneCenter, {0.0f, 1.0f, 0.0f});
-    Mat4 lightProj = MakeOrtho(-orthoRadius, orthoRadius, -orthoRadius, orthoRadius, 1.0f, 140.0f);
-    m_LightSpaceMatrix = MultiplyMat4(lightProj, lightView);
+
+    // Snap world origin into shadow texel increments to eliminate shadow swimming
+    const float texelSize = (2.0f * orthoRadius) / static_cast<float>(std::max(m_Resolution, 1u));
+    float cx = lightView.m[12];
+    float cy = lightView.m[13];
+    lightView.m[12] = std::floor(cx / texelSize) * texelSize;
+    lightView.m[13] = std::floor(cy / texelSize) * texelSize;
+
+    Mat4 lightProj = MakeOrtho(-orthoRadius, orthoRadius, -orthoRadius, orthoRadius, 1.0f, dist * 2.2f);
+    return MultiplyMat4(lightProj, lightView);
 }
 
-void ShadowMap::BeginShadowPass() {
+void ShadowMap::UpdateLightSpaceMatrix(const Vec3& sceneCenter, float nearRadius, float farRadius) {
+    m_CascadeSplitDist = nearRadius * 0.90f;
+    m_LightSpaceMatrices[0] = BuildSnappedOrthoMatrix(sceneCenter, nearRadius);
+    m_LightSpaceMatrices[1] = BuildSnappedOrthoMatrix(sceneCenter, farRadius);
+}
+
+void ShadowMap::BeginShadowPass(int cascadeIndex) {
+    const int idx = (cascadeIndex == 1) ? 1 : 0;
     auto& gl = GetGL();
     glViewport(0, 0, static_cast<GLsizei>(m_Resolution), static_cast<GLsizei>(m_Resolution));
-    gl.BindFramebuffer(GL_FRAMEBUFFER, m_FBO);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, m_FBOs[idx]);
     glEnable(GL_DEPTH_TEST);
     glClear(GL_DEPTH_BUFFER_BIT);
     gl.UseProgram(m_DepthShaderProgram);
+    if (m_LocLightSpace >= 0) {
+        gl.UniformMatrix4fv(m_LocLightSpace, 1, GL_FALSE, m_LightSpaceMatrices[idx].m.data());
+    }
 }
 
 void ShadowMap::EndShadowPass(std::uint32_t restoreViewportW, std::uint32_t restoreViewportH, GLuint restoreFBO) {

@@ -6,6 +6,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -113,6 +114,9 @@ PropertiesWidget::PropertiesWidget(SEEngineHandle* engine, QWidget* parent)
     svcLayout->addWidget(m_ServiceInfoLabel);
     svcLayout->addStretch(1);
     m_Stack->addWidget(svcPage);
+
+    // Page 4: Dynamic Light node
+    m_Stack->addWidget(BuildLightNodeEditor());
 
     scroll->setWidget(m_Stack);
     root->addWidget(scroll, 1);
@@ -307,6 +311,229 @@ QWidget* PropertiesWidget::BuildPartEditor() {
     roughRow->addWidget(m_RoughnessSpin);
     grid->addWidget(roughWrap, row++, 1);
 
+    // Metallic (PBR)
+    grid->addWidget(addLabel(QStringLiteral("Metallic")), row, 0);
+    auto* metalWrap = new QWidget(page);
+    auto* metalRow = new QHBoxLayout(metalWrap);
+    metalRow->setContentsMargins(0, 0, 0, 0);
+    metalRow->setSpacing(8);
+    m_MetallicSlider = new QSlider(Qt::Horizontal, metalWrap);
+    m_MetallicSlider->setRange(0, 100);
+    m_MetallicSpin = new QDoubleSpinBox(metalWrap);
+    m_MetallicSpin->setRange(0.0, 1.0);
+    m_MetallicSpin->setSingleStep(0.05);
+    m_MetallicSpin->setDecimals(2);
+    m_MetallicSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_MetallicSpin->setFixedWidth(52);
+    m_MetallicSpin->setFixedHeight(24);
+    m_MetallicSpin->setFont(DeepBlackTheme::MonoFont(8));
+    connect(m_MetallicSlider, &QSlider::valueChanged, this, [this](int v) {
+        if (m_Syncing) return;
+        m_Syncing = true;
+        m_MetallicSpin->setValue(static_cast<double>(v) / 100.0);
+        m_Syncing = false;
+        ApplyPartEdits();
+    });
+    connect(m_MetallicSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double v) {
+        if (m_Syncing) return;
+        m_Syncing = true;
+        m_MetallicSlider->setValue(qRound(v * 100.0));
+        m_Syncing = false;
+        ApplyPartEdits();
+    });
+    metalRow->addWidget(m_MetallicSlider, 1);
+    metalRow->addWidget(m_MetallicSpin);
+    grid->addWidget(metalWrap, row++, 1);
+
+    // AO (PBR Ambient Occlusion)
+    grid->addWidget(addLabel(QStringLiteral("AO")), row, 0);
+    auto* aoWrap = new QWidget(page);
+    auto* aoRow = new QHBoxLayout(aoWrap);
+    aoRow->setContentsMargins(0, 0, 0, 0);
+    aoRow->setSpacing(8);
+    m_AoSlider = new QSlider(Qt::Horizontal, aoWrap);
+    m_AoSlider->setRange(0, 100);
+    m_AoSlider->setValue(100);
+    m_AoSpin = new QDoubleSpinBox(aoWrap);
+    m_AoSpin->setRange(0.0, 1.0);
+    m_AoSpin->setValue(1.0);
+    m_AoSpin->setSingleStep(0.05);
+    m_AoSpin->setDecimals(2);
+    m_AoSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_AoSpin->setFixedWidth(52);
+    m_AoSpin->setFixedHeight(24);
+    m_AoSpin->setFont(DeepBlackTheme::MonoFont(8));
+    connect(m_AoSlider, &QSlider::valueChanged, this, [this](int v) {
+        if (m_Syncing) return;
+        m_Syncing = true;
+        m_AoSpin->setValue(static_cast<double>(v) / 100.0);
+        m_Syncing = false;
+        ApplyPartEdits();
+    });
+    connect(m_AoSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double v) {
+        if (m_Syncing) return;
+        m_Syncing = true;
+        m_AoSlider->setValue(qRound(v * 100.0));
+        m_Syncing = false;
+        ApplyPartEdits();
+    });
+    aoRow->addWidget(m_AoSlider, 1);
+    aoRow->addWidget(m_AoSpin);
+    grid->addWidget(aoWrap, row++, 1);
+
+    // Emissive Color + Strength (HDR Bloom)
+    grid->addWidget(addLabel(QStringLiteral("Emissive")), row, 0);
+    auto* emWrap = new QWidget(page);
+    auto* emRow = new QHBoxLayout(emWrap);
+    emRow->setContentsMargins(0, 0, 0, 0);
+    emRow->setSpacing(6);
+    m_EmissiveSwatchBtn = new QPushButton(emWrap);
+    m_EmissiveSwatchBtn->setFixedSize(36, 24);
+    m_EmissiveSwatchBtn->setCursor(Qt::PointingHandCursor);
+    m_EmissiveSwatchBtn->setToolTip(QStringLiteral("Цвет свечения (Emissive)"));
+    connect(m_EmissiveSwatchBtn, &QPushButton::clicked, this, [this]() {
+        QColor picked = QColorDialog::getColor(m_EmissiveColorVal, this, QStringLiteral("Цвет свечения (Emissive)"));
+        if (!picked.isValid()) return;
+        m_EmissiveColorVal = picked;
+        UpdateSwatchStyle(m_EmissiveSwatchBtn, picked);
+        ApplyPartEdits();
+    });
+    m_EmissiveStrengthSpin = new QDoubleSpinBox(emWrap);
+    m_EmissiveStrengthSpin->setRange(0.0, 20.0);
+    m_EmissiveStrengthSpin->setSingleStep(0.25);
+    m_EmissiveStrengthSpin->setDecimals(2);
+    m_EmissiveStrengthSpin->setPrefix(QStringLiteral("Int "));
+    m_EmissiveStrengthSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_EmissiveStrengthSpin->setFixedHeight(24);
+    m_EmissiveStrengthSpin->setFont(DeepBlackTheme::MonoFont(8));
+    connect(m_EmissiveStrengthSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyPartEdits(); });
+    emRow->addWidget(m_EmissiveSwatchBtn);
+    emRow->addWidget(m_EmissiveStrengthSpin, 1);
+    grid->addWidget(emWrap, row++, 1);
+
+    // Normal Map + Strength
+    grid->addWidget(addLabel(QStringLiteral("Normal")), row, 0);
+    auto* normWrap = new QWidget(page);
+    auto* normRow = new QHBoxLayout(normWrap);
+    normRow->setContentsMargins(0, 0, 0, 0);
+    normRow->setSpacing(4);
+    m_NormalMapEdit = new QLineEdit(normWrap);
+    m_NormalMapEdit->setPlaceholderText(QStringLiteral("BMP/PPM или procedural:stone"));
+    m_NormalMapEdit->setFixedHeight(24);
+    connect(m_NormalMapEdit, &QLineEdit::editingFinished, this, [this]() { ApplyPartEdits(); });
+    auto* browseNormBtn = new QPushButton(QStringLiteral("..."), normWrap);
+    browseNormBtn->setFixedSize(26, 24);
+    connect(browseNormBtn, &QPushButton::clicked, this, [this]() {
+        QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Normal Map"), QString(),
+                                                 QStringLiteral("Images (*.bmp *.ppm);;All Files (*)"));
+        if (!f.isEmpty()) {
+            m_NormalMapEdit->setText(f);
+            ApplyPartEdits();
+        }
+    });
+    m_NormalStrengthSpin = new QDoubleSpinBox(normWrap);
+    m_NormalStrengthSpin->setRange(0.0, 2.0);
+    m_NormalStrengthSpin->setValue(1.0);
+    m_NormalStrengthSpin->setSingleStep(0.1);
+    m_NormalStrengthSpin->setDecimals(2);
+    m_NormalStrengthSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    m_NormalStrengthSpin->setFixedWidth(44);
+    m_NormalStrengthSpin->setFixedHeight(24);
+    m_NormalStrengthSpin->setFont(DeepBlackTheme::MonoFont(8));
+    connect(m_NormalStrengthSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyPartEdits(); });
+    normRow->addWidget(m_NormalMapEdit, 1);
+    normRow->addWidget(browseNormBtn);
+    normRow->addWidget(m_NormalStrengthSpin);
+    grid->addWidget(normWrap, row++, 1);
+
+    // ScriptComponent (C++, Python, C#)
+    grid->addWidget(addLabel(QStringLiteral("Script")), row, 0, Qt::AlignTop);
+    auto* scriptWrap = new QWidget(page);
+    auto* scriptVBox = new QVBoxLayout(scriptWrap);
+    scriptVBox->setContentsMargins(0, 0, 0, 0);
+    scriptVBox->setSpacing(4);
+
+    auto* langRow = new QHBoxLayout();
+    langRow->setSpacing(4);
+    m_ScriptLangCombo = new QComboBox(scriptWrap);
+    m_ScriptLangCombo->addItems({QStringLiteral("None"), QStringLiteral("C++"), QStringLiteral("Python"), QStringLiteral("C#")});
+    m_ScriptLangCombo->setFixedHeight(24);
+    connect(m_ScriptLangCombo, &QComboBox::currentIndexChanged, this, [this]() { ApplyPartEdits(); });
+
+    auto* newScriptBtn = new QPushButton(QStringLiteral("New"), scriptWrap);
+    newScriptBtn->setFixedHeight(24);
+    newScriptBtn->setToolTip(QStringLiteral("Создать новый скрипт по шаблону"));
+    connect(newScriptBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_Engine || m_CurrentUuid == 0) return;
+        int lang = m_ScriptLangCombo->currentIndex();
+        if (lang == 0) {
+            lang = 1;
+            m_Syncing = true;
+            m_ScriptLangCombo->setCurrentIndex(1);
+            m_Syncing = false;
+        }
+        QString baseName = m_NameEdit->text().trimmed();
+        if (baseName.isEmpty()) baseName = QStringLiteral("EntityScript");
+        char outRel[260]{};
+        if (se_script_create_template(m_Engine, lang, baseName.toUtf8().constData(), outRel, sizeof(outRel)) == SE_OK) {
+            m_Syncing = true;
+            m_ScriptPathEdit->setText(QString::fromUtf8(outRel));
+            m_ScriptEnabledCheck->setChecked(true);
+            m_Syncing = false;
+            ApplyPartEdits();
+            se_script_reload_all(m_Engine);
+            emit scriptsReloaded();
+        }
+    });
+    langRow->addWidget(m_ScriptLangCombo, 1);
+    langRow->addWidget(newScriptBtn);
+    scriptVBox->addLayout(langRow);
+
+    auto* pathRow = new QHBoxLayout();
+    pathRow->setSpacing(4);
+    m_ScriptPathEdit = new QLineEdit(scriptWrap);
+    m_ScriptPathEdit->setPlaceholderText(QStringLiteral("scripts/my_script.cpp|.py|.cs"));
+    m_ScriptPathEdit->setFont(DeepBlackTheme::MonoFont(8));
+    m_ScriptPathEdit->setFixedHeight(24);
+    connect(m_ScriptPathEdit, &QLineEdit::editingFinished, this, [this]() { ApplyPartEdits(); });
+
+    auto* browseScriptBtn = new QPushButton(QStringLiteral("..."), scriptWrap);
+    browseScriptBtn->setFixedSize(26, 24);
+    connect(browseScriptBtn, &QPushButton::clicked, this, [this]() {
+        QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Выбрать скрипт"), QString(),
+                                                 QStringLiteral("Scripts (*.cpp *.py *.cs);;All Files (*)"));
+        if (!f.isEmpty()) {
+            m_ScriptPathEdit->setText(f);
+            if (f.endsWith(".cpp", Qt::CaseInsensitive)) m_ScriptLangCombo->setCurrentIndex(1);
+            else if (f.endsWith(".py", Qt::CaseInsensitive)) m_ScriptLangCombo->setCurrentIndex(2);
+            else if (f.endsWith(".cs", Qt::CaseInsensitive)) m_ScriptLangCombo->setCurrentIndex(3);
+            ApplyPartEdits();
+        }
+    });
+    pathRow->addWidget(m_ScriptPathEdit, 1);
+    pathRow->addWidget(browseScriptBtn);
+    scriptVBox->addLayout(pathRow);
+
+    auto* ctrlRow = new QHBoxLayout();
+    ctrlRow->setSpacing(6);
+    m_ScriptEnabledCheck = new QCheckBox(QStringLiteral("Enabled"), scriptWrap);
+    m_ScriptEnabledCheck->setChecked(true);
+    connect(m_ScriptEnabledCheck, &QCheckBox::toggled, this, [this]() { ApplyPartEdits(); });
+    auto* reloadBtn = new QPushButton(QStringLiteral("Reload Scripts"), scriptWrap);
+    reloadBtn->setFixedHeight(24);
+    connect(reloadBtn, &QPushButton::clicked, this, [this]() {
+        if (!m_Engine) return;
+        ApplyPartEdits();
+        se_script_reload_all(m_Engine);
+        emit scriptsReloaded();
+    });
+    ctrlRow->addWidget(m_ScriptEnabledCheck);
+    ctrlRow->addStretch(1);
+    ctrlRow->addWidget(reloadBtn);
+    scriptVBox->addLayout(ctrlRow);
+
+    grid->addWidget(scriptWrap, row++, 1);
+
     // LayerOrder (2D mode)
     m_LayerRowLabel = addLabel(QStringLiteral("Layer"));
     m_LayerRowWidget = new QWidget(page);
@@ -407,11 +634,112 @@ QWidget* PropertiesWidget::BuildLightingEditor() {
     return page;
 }
 
-void PropertiesWidget::UpdateColorSwatchButton(const QColor& col) {
-    if (!m_ColorSwatchBtn) return;
-    m_ColorSwatchBtn->setStyleSheet(QStringLiteral(
+void PropertiesWidget::UpdateSwatchStyle(QPushButton* btn, const QColor& col) {
+    if (!btn) return;
+    btn->setStyleSheet(QStringLiteral(
         "background-color: %1; border: 1px solid #343434; border-radius: 2px;"
     ).arg(col.name(QColor::HexRgb)));
+}
+
+void PropertiesWidget::UpdateColorSwatchButton(const QColor& col) {
+    UpdateSwatchStyle(m_ColorSwatchBtn, col);
+}
+
+QWidget* PropertiesWidget::BuildLightNodeEditor() {
+    auto* page = new QWidget(this);
+    auto* grid = new QGridLayout(page);
+    grid->setContentsMargins(10, 10, 10, 10);
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(8);
+    grid->setColumnStretch(0, 0);
+    grid->setColumnStretch(1, 1);
+
+    int row = 0;
+    auto addLabel = [&](const QString& text) -> QLabel* {
+        auto* lbl = new QLabel(text, page);
+        lbl->setProperty("role", "secondary");
+        lbl->setMinimumWidth(58);
+        return lbl;
+    };
+
+    grid->addWidget(addLabel(QStringLiteral("Name")), row, 0);
+    m_LightNameEdit = new QLineEdit(page);
+    connect(m_LightNameEdit, &QLineEdit::editingFinished, this, [this]() {
+        if (m_Syncing) return;
+        ApplyLightNodeEdits();
+        emit nodeRenamed();
+    });
+    grid->addWidget(m_LightNameEdit, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Type")), row, 0);
+    m_LightTypeCombo = new QComboBox(page);
+    m_LightTypeCombo->addItems({QStringLiteral("Directional"), QStringLiteral("Point"), QStringLiteral("Spot")});
+    connect(m_LightTypeCombo, &QComboBox::currentIndexChanged, this, [this]() { ApplyLightNodeEdits(); });
+    grid->addWidget(m_LightTypeCombo, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Position")), row, 0);
+    grid->addWidget(BuildVec3Row(page, m_LightPosVec, -10000.0, 10000.0, 0.25), row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Direction")), row, 0);
+    grid->addWidget(BuildVec3Row(page, m_LightDirVec, -1.0, 1.0, 0.05), row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Color")), row, 0);
+    m_LightColorBtn = new QPushButton(page);
+    m_LightColorBtn->setFixedHeight(24);
+    m_LightColorBtn->setCursor(Qt::PointingHandCursor);
+    connect(m_LightColorBtn, &QPushButton::clicked, this, [this]() {
+        QColor picked = QColorDialog::getColor(m_LightColorVal, this, QStringLiteral("Цвет источника света"));
+        if (!picked.isValid()) return;
+        m_LightColorVal = picked;
+        UpdateSwatchStyle(m_LightColorBtn, picked);
+        ApplyLightNodeEdits();
+    });
+    grid->addWidget(m_LightColorBtn, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Intensity")), row, 0);
+    m_LightIntensitySpin = new QDoubleSpinBox(page);
+    m_LightIntensitySpin->setRange(0.0, 50.0);
+    m_LightIntensitySpin->setSingleStep(0.5);
+    m_LightIntensitySpin->setDecimals(2);
+    m_LightIntensitySpin->setFont(DeepBlackTheme::MonoFont(9));
+    connect(m_LightIntensitySpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyLightNodeEdits(); });
+    grid->addWidget(m_LightIntensitySpin, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Range")), row, 0);
+    m_LightRangeSpin = new QDoubleSpinBox(page);
+    m_LightRangeSpin->setRange(0.5, 200.0);
+    m_LightRangeSpin->setSingleStep(1.0);
+    m_LightRangeSpin->setDecimals(1);
+    m_LightRangeSpin->setFont(DeepBlackTheme::MonoFont(9));
+    connect(m_LightRangeSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyLightNodeEdits(); });
+    grid->addWidget(m_LightRangeSpin, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Cone °")), row, 0);
+    auto* coneWrap = new QWidget(page);
+    auto* coneRow = new QHBoxLayout(coneWrap);
+    coneRow->setContentsMargins(0, 0, 0, 0);
+    coneRow->setSpacing(6);
+    m_LightInnerConeSpin = new QDoubleSpinBox(coneWrap);
+    m_LightInnerConeSpin->setRange(1.0, 85.0);
+    m_LightInnerConeSpin->setPrefix(QStringLiteral("In "));
+    m_LightInnerConeSpin->setFont(DeepBlackTheme::MonoFont(8));
+    m_LightOuterConeSpin = new QDoubleSpinBox(coneWrap);
+    m_LightOuterConeSpin->setRange(2.0, 89.0);
+    m_LightOuterConeSpin->setPrefix(QStringLiteral("Out "));
+    m_LightOuterConeSpin->setFont(DeepBlackTheme::MonoFont(8));
+    connect(m_LightInnerConeSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyLightNodeEdits(); });
+    connect(m_LightOuterConeSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this]() { ApplyLightNodeEdits(); });
+    coneRow->addWidget(m_LightInnerConeSpin, 1);
+    coneRow->addWidget(m_LightOuterConeSpin, 1);
+    grid->addWidget(coneWrap, row++, 1);
+
+    grid->addWidget(addLabel(QStringLiteral("Enabled")), row, 0);
+    m_LightEnabledCheck = new QCheckBox(QStringLiteral("Активен"), page);
+    connect(m_LightEnabledCheck, &QCheckBox::toggled, this, [this]() { ApplyLightNodeEdits(); });
+    grid->addWidget(m_LightEnabledCheck, row++, 1);
+
+    grid->setRowStretch(row, 1);
+    return page;
 }
 
 void PropertiesWidget::RefreshFromSelection() {
@@ -477,11 +805,62 @@ void PropertiesWidget::RefreshFromSelection() {
         m_RoughnessSpin->setValue(ps.roughness);
         m_RoughnessSlider->setValue(qRound(ps.roughness * 100.0f));
 
+        m_MetallicSpin->setValue(ps.metallic);
+        m_MetallicSlider->setValue(qRound(ps.metallic * 100.0f));
+
+        m_AoSpin->setValue(ps.ao);
+        m_AoSlider->setValue(qRound(ps.ao * 100.0f));
+
+        m_EmissiveColorVal = QColor(
+            std::clamp(qRound(ps.emissiveColor.x * 255.0f), 0, 255),
+            std::clamp(qRound(ps.emissiveColor.y * 255.0f), 0, 255),
+            std::clamp(qRound(ps.emissiveColor.z * 255.0f), 0, 255));
+        UpdateSwatchStyle(m_EmissiveSwatchBtn, m_EmissiveColorVal);
+        m_EmissiveStrengthSpin->setValue(ps.emissiveStrength);
+
+        m_NormalMapEdit->setText(QString::fromUtf8(ps.normalMapPath));
+        m_NormalStrengthSpin->setValue(ps.normalStrength);
+
+        m_ScriptLangCombo->setCurrentIndex(std::clamp(ps.scriptLanguage, 0, 3));
+        m_ScriptPathEdit->setText(QString::fromUtf8(ps.scriptPath));
+        m_ScriptEnabledCheck->setChecked(ps.scriptEnabled != 0);
+
         m_LayerRowLabel->setVisible(is2D);
         m_LayerRowWidget->setVisible(is2D);
         m_LayerSpin->setValue(ps.layerOrder);
 
         m_Stack->setCurrentIndex(1);
+        m_Syncing = false;
+        return;
+    }
+
+    SELightState lsNode{};
+    if (se_light_get_state(m_Engine, sel, &lsNode) == SE_OK) {
+        m_Syncing = true;
+        m_HeaderBadge->setText(QStringLiteral("Light"));
+        m_HeaderBadge->show();
+        m_HeaderUuid->setText(QStringLiteral("UUID %1").arg(lsNode.uuid));
+
+        m_LightNameEdit->setText(QString::fromUtf8(lsNode.name));
+        m_LightTypeCombo->setCurrentIndex(static_cast<int>(lsNode.lightType));
+        m_LightPosVec.x->setValue(lsNode.position.x);
+        m_LightPosVec.y->setValue(lsNode.position.y);
+        m_LightPosVec.z->setValue(lsNode.position.z);
+        m_LightDirVec.x->setValue(lsNode.direction.x);
+        m_LightDirVec.y->setValue(lsNode.direction.y);
+        m_LightDirVec.z->setValue(lsNode.direction.z);
+        m_LightColorVal = QColor(
+            std::clamp(qRound(lsNode.color.x * 255.0f), 0, 255),
+            std::clamp(qRound(lsNode.color.y * 255.0f), 0, 255),
+            std::clamp(qRound(lsNode.color.z * 255.0f), 0, 255));
+        UpdateSwatchStyle(m_LightColorBtn, m_LightColorVal);
+        m_LightIntensitySpin->setValue(lsNode.intensity);
+        m_LightRangeSpin->setValue(lsNode.range);
+        m_LightInnerConeSpin->setValue(lsNode.innerConeDeg);
+        m_LightOuterConeSpin->setValue(lsNode.outerConeDeg);
+        m_LightEnabledCheck->setChecked(lsNode.enabled != 0);
+
+        m_Stack->setCurrentIndex(4);
         m_Syncing = false;
         return;
     }
@@ -564,9 +943,69 @@ void PropertiesWidget::ApplyPartEdits() {
     };
     ps.anchored = m_AnchoredCheck->isChecked() ? 1 : 0;
     ps.roughness = static_cast<float>(m_RoughnessSpin->value());
+    ps.metallic = static_cast<float>(m_MetallicSpin->value());
+    ps.ao = static_cast<float>(m_AoSpin->value());
+    ps.emissiveColor = {
+        static_cast<float>(m_EmissiveColorVal.red()) / 255.0f,
+        static_cast<float>(m_EmissiveColorVal.green()) / 255.0f,
+        static_cast<float>(m_EmissiveColorVal.blue()) / 255.0f
+    };
+    ps.emissiveStrength = static_cast<float>(m_EmissiveStrengthSpin->value());
+    ps.normalStrength = static_cast<float>(m_NormalStrengthSpin->value());
+    const QByteArray normUtf8 = m_NormalMapEdit->text().trimmed().toUtf8();
+    {
+        std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(normUtf8.size()), sizeof(ps.normalMapPath) - 1);
+        std::memcpy(ps.normalMapPath, normUtf8.constData(), n);
+        ps.normalMapPath[n] = '\0';
+    }
+    ps.scriptLanguage = m_ScriptLangCombo->currentIndex();
+    ps.scriptEnabled = m_ScriptEnabledCheck->isChecked() ? 1 : 0;
+    const QByteArray scriptUtf8 = m_ScriptPathEdit->text().trimmed().toUtf8();
+    {
+        std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(scriptUtf8.size()), sizeof(ps.scriptPath) - 1);
+        std::memcpy(ps.scriptPath, scriptUtf8.constData(), n);
+        ps.scriptPath[n] = '\0';
+    }
     ps.layerOrder = m_LayerSpin->value();
 
     se_part_set_state(m_Engine, &ps);
+    emit propertyEdited();
+}
+
+void PropertiesWidget::ApplyLightNodeEdits() {
+    if (m_Syncing || !m_Engine || m_CurrentUuid == 0) return;
+    SELightState ls{};
+    if (se_light_get_state(m_Engine, m_CurrentUuid, &ls) != SE_OK) return;
+
+    const QByteArray nameUtf8 = m_LightNameEdit->text().trimmed().toUtf8();
+    if (!nameUtf8.isEmpty()) {
+        std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(nameUtf8.size()), sizeof(ls.name) - 1);
+        std::memcpy(ls.name, nameUtf8.constData(), n);
+        ls.name[n] = '\0';
+    }
+    ls.lightType = static_cast<SELightType>(m_LightTypeCombo->currentIndex());
+    ls.position = {
+        static_cast<float>(m_LightPosVec.x->value()),
+        static_cast<float>(m_LightPosVec.y->value()),
+        static_cast<float>(m_LightPosVec.z->value())
+    };
+    ls.direction = {
+        static_cast<float>(m_LightDirVec.x->value()),
+        static_cast<float>(m_LightDirVec.y->value()),
+        static_cast<float>(m_LightDirVec.z->value())
+    };
+    ls.color = {
+        static_cast<float>(m_LightColorVal.red()) / 255.0f,
+        static_cast<float>(m_LightColorVal.green()) / 255.0f,
+        static_cast<float>(m_LightColorVal.blue()) / 255.0f
+    };
+    ls.intensity = static_cast<float>(m_LightIntensitySpin->value());
+    ls.range = static_cast<float>(m_LightRangeSpin->value());
+    ls.innerConeDeg = static_cast<float>(m_LightInnerConeSpin->value());
+    ls.outerConeDeg = static_cast<float>(m_LightOuterConeSpin->value());
+    ls.enabled = m_LightEnabledCheck->isChecked() ? 1 : 0;
+
+    se_light_set_state(m_Engine, &ls);
     emit propertyEdited();
 }
 

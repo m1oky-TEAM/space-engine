@@ -32,14 +32,18 @@ public:
 signals:
     void propertyEdited();
     void nodeRenamed();
+    void scriptsReloaded();
 
 private:
     QWidget* BuildPartEditor();
     QWidget* BuildLightingEditor();
+    QWidget* BuildLightNodeEditor();
     QWidget* BuildVec3Row(QWidget* parent, Vec3ControlWidgets& outWidgets, double minVal, double maxVal, double step);
     void ApplyPartEdits();
     void ApplyLightingEdits();
+    void ApplyLightNodeEdits();
     void UpdateColorSwatchButton(const QColor& col);
+    void UpdateSwatchStyle(QPushButton* btn, const QColor& col);
 
     SEEngineHandle* m_Engine = nullptr;
     bool m_Syncing = false;
@@ -64,9 +68,34 @@ private:
     QCheckBox* m_AnchoredCheck = nullptr;
     QSlider* m_RoughnessSlider = nullptr;
     QDoubleSpinBox* m_RoughnessSpin = nullptr;
+    QSlider* m_MetallicSlider = nullptr;
+    QDoubleSpinBox* m_MetallicSpin = nullptr;
+    QSlider* m_AoSlider = nullptr;
+    QDoubleSpinBox* m_AoSpin = nullptr;
+    QPushButton* m_EmissiveSwatchBtn = nullptr;
+    QColor m_EmissiveColorVal{0, 0, 0};
+    QDoubleSpinBox* m_EmissiveStrengthSpin = nullptr;
+    QLineEdit* m_NormalMapEdit = nullptr;
+    QDoubleSpinBox* m_NormalStrengthSpin = nullptr;
+    QComboBox* m_ScriptLangCombo = nullptr;
+    QLineEdit* m_ScriptPathEdit = nullptr;
+    QCheckBox* m_ScriptEnabledCheck = nullptr;
     QWidget* m_LayerRowWidget = nullptr;
     QLabel* m_LayerRowLabel = nullptr;
     QSpinBox* m_LayerSpin = nullptr;
+
+    // Dynamic Light node controls
+    QLineEdit* m_LightNameEdit = nullptr;
+    QComboBox* m_LightTypeCombo = nullptr;
+    Vec3ControlWidgets m_LightPosVec;
+    Vec3ControlWidgets m_LightDirVec;
+    QPushButton* m_LightColorBtn = nullptr;
+    QColor m_LightColorVal{255, 240, 214};
+    QDoubleSpinBox* m_LightIntensitySpin = nullptr;
+    QDoubleSpinBox* m_LightRangeSpin = nullptr;
+    QDoubleSpinBox* m_LightInnerConeSpin = nullptr;
+    QDoubleSpinBox* m_LightOuterConeSpin = nullptr;
+    QCheckBox* m_LightEnabledCheck = nullptr;
 
     // Lighting controls
     QSlider* m_ClockSlider = nullptr;

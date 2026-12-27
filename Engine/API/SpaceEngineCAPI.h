@@ -89,6 +89,43 @@ typedef enum SEShowcaseLightPreset {
     SE_SHOWCASE_LIGHT_DRAMATIC = 3
 } SEShowcaseLightPreset;
 
+typedef enum SERenderQuality {
+    SE_QUALITY_LOW = 0,
+    SE_QUALITY_MEDIUM = 1,
+    SE_QUALITY_HIGH = 2
+} SERenderQuality;
+
+typedef enum SELightType {
+    SE_LIGHT_DIRECTIONAL = 0,
+    SE_LIGHT_POINT = 1,
+    SE_LIGHT_SPOT = 2
+} SELightType;
+
+typedef enum SENetRole {
+    SE_NET_NONE = 0,
+    SE_NET_SERVER = 1,
+    SE_NET_CLIENT = 2
+} SENetRole;
+
+typedef struct SENetStats {
+    SENetRole role;
+    int32_t connected;
+    uint32_t localPeerId;
+    uint64_t localAvatarNetId;
+    uint32_t playerCount;
+    float pingMs;
+    uint32_t packetsSentPerSec;
+    uint32_t packetsRecvPerSec;
+    uint32_t replicatedEntityCount;
+    uint16_t port;
+    char endpointLabel[128];
+} SENetStats;
+
+typedef void (*SENetServerEventCb)(uint32_t senderPeerId, const char* eventNameUtf8, const char* payloadUtf8, void* userData);
+typedef void (*SENetClientEventCb)(const char* eventNameUtf8, const char* payloadUtf8, void* userData);
+
+typedef void (*SEBuildLogCallback)(const char* lineUtf8, void* userData);
+
 typedef struct SEVec2 {
     float x;
     float y;
@@ -161,6 +198,7 @@ typedef struct SENodeInfo {
     int32_t isPart;
     int32_t isLighting;
     int32_t isProtected;
+    int32_t isLight;
 } SENodeInfo;
 
 typedef struct SEPartState {
@@ -175,7 +213,57 @@ typedef struct SEPartState {
     float roughness;
     int32_t layerOrder;
     int32_t isBaseplate;
+    float metallic;
+    float ao;
+    SEVec3 emissiveColor;
+    float emissiveStrength;
+    float normalStrength;
+    char normalMapPath[260];
+    int32_t scriptLanguage; // 0=None, 1=C++, 2=Python, 3=C#
+    int32_t scriptEnabled;
+    char scriptPath[260];
+    uint64_t netId;
+    uint32_t ownerPeerId;
+    int32_t replicateTransform;
+    int32_t replicateProperties;
 } SEPartState;
+
+typedef struct SEScriptRuntimeStatus {
+    int32_t cppAvailable;
+    int32_t pythonAvailable;
+    int32_t csharpAvailable;
+    char cppSummary[160];
+    char pythonSummary[160];
+    char csharpSummary[256];
+} SEScriptRuntimeStatus;
+
+typedef struct SEScriptLogEntry {
+    int32_t level; // 0=Info, 1=Warn, 2=Error
+    char message[512];
+} SEScriptLogEntry;
+
+typedef struct SELightState {
+    uint64_t uuid;
+    char name[128];
+    SELightType lightType;
+    SEVec3 position;
+    SEVec3 direction;
+    SEVec3 color;
+    float intensity;
+    float range;
+    float innerConeDeg;
+    float outerConeDeg;
+    int32_t enabled;
+} SELightState;
+
+typedef struct SEPostProcessParams {
+    int32_t bloomEnabled;
+    float bloomThreshold;
+    float bloomIntensity;
+    int32_t ssaoEnabled;
+    float ssaoStrength;
+    float exposure;
+} SEPostProcessParams;
 
 typedef struct SELightingState {
     float clockTime;
@@ -207,6 +295,11 @@ typedef struct SERenderStats {
     char renderSummary[128];
     char glRenderer[128];
     SEVec3 cameraPosition;
+    uint32_t culledPartCount;
+    uint32_t lightCount;
+    SERenderQuality renderQuality;
+    int32_t bloomEnabled;
+    int32_t ssaoEnabled;
 } SERenderStats;
 
 typedef struct SEGitStatusInfo {
@@ -288,6 +381,10 @@ SPACE_ENGINE_API SEStatus se_viewport_resize(SEEngineHandle* engine, uint32_t wi
 SPACE_ENGINE_API SEStatus se_viewport_render(SEEngineHandle* engine, uint32_t targetFramebufferId, uint32_t viewportWidth, uint32_t viewportHeight, float dtSeconds);
 SPACE_ENGINE_API SEStatus se_viewport_capture_rgba(SEEngineHandle* engine, uint8_t* outPixels, size_t bufferBytes, uint32_t* outWidth, uint32_t* outHeight);
 SPACE_ENGINE_API SEStatus se_get_render_stats(const SEEngineHandle* engine, SERenderStats* outStats);
+SPACE_ENGINE_API void se_renderer_set_quality(SEEngineHandle* engine, SERenderQuality quality);
+SPACE_ENGINE_API SERenderQuality se_renderer_get_quality(const SEEngineHandle* engine);
+SPACE_ENGINE_API void se_renderer_set_post_params(SEEngineHandle* engine, const SEPostProcessParams* params);
+SPACE_ENGINE_API SEStatus se_renderer_get_post_params(const SEEngineHandle* engine, SEPostProcessParams* outParams);
 
 // Optional Dear ImGui Debug Overlay
 SPACE_ENGINE_API int32_t se_imgui_debug_is_compiled(void);
@@ -323,12 +420,15 @@ SPACE_ENGINE_API SEStatus se_scene_node_get(const SEEngineHandle* engine, size_t
 SPACE_ENGINE_API uint64_t se_scene_get_selected(const SEEngineHandle* engine);
 SPACE_ENGINE_API void se_scene_set_selected(SEEngineHandle* engine, uint64_t uuid);
 SPACE_ENGINE_API uint64_t se_scene_spawn_part(SEEngineHandle* engine, const char* shapeUtf8);
+SPACE_ENGINE_API uint64_t se_scene_spawn_light(SEEngineHandle* engine, SELightType lightType);
 SPACE_ENGINE_API uint64_t se_scene_duplicate_node(SEEngineHandle* engine, uint64_t uuid);
 SPACE_ENGINE_API SEStatus se_scene_delete_node(SEEngineHandle* engine, uint64_t uuid);
 SPACE_ENGINE_API SEStatus se_scene_rename_node(SEEngineHandle* engine, uint64_t uuid, const char* newNameUtf8);
 
 SPACE_ENGINE_API SEStatus se_part_get_state(const SEEngineHandle* engine, uint64_t uuid, SEPartState* outState);
 SPACE_ENGINE_API SEStatus se_part_set_state(SEEngineHandle* engine, const SEPartState* state);
+SPACE_ENGINE_API SEStatus se_light_get_state(const SEEngineHandle* engine, uint64_t uuid, SELightState* outState);
+SPACE_ENGINE_API SEStatus se_light_set_state(SEEngineHandle* engine, const SELightState* state);
 SPACE_ENGINE_API SEStatus se_lighting_get_state(const SEEngineHandle* engine, SELightingState* outState);
 SPACE_ENGINE_API SEStatus se_lighting_set_state(SEEngineHandle* engine, const SELightingState* state);
 
@@ -346,6 +446,31 @@ SPACE_ENGINE_API SEStatus se_web_build_audio(SEEngineHandle* engine, const char*
 SPACE_ENGINE_API SEStatus se_web_qa_capture(SEEngineHandle* engine, const char* projectDirUtf8, int32_t frameStep, int32_t makeContactSheets, int32_t cleanupAfter, SEWebQAReport* outReport);
 SPACE_ENGINE_API SEStatus se_web_export_mp4(SEEngineHandle* engine, const char* projectDirUtf8, const char* outputMp4PathUtf8, int32_t width, int32_t height, int32_t fps, int32_t bitrateKbps);
 SPACE_ENGINE_API SEStatus se_web_export_mp4_ex(SEEngineHandle* engine, const char* projectDirUtf8, const char* outputMp4PathUtf8, int32_t width, int32_t height, int32_t fps, int32_t bitrateKbps, int32_t workers);
+
+// Standalone Native C++ Project Compiler
+SPACE_ENGINE_API SEStatus se_project_build_cpp(SEEngineHandle* engine, const char* projectDirUtf8, const char* outputDirOverrideUtf8, SEBuildLogCallback logCb, void* userData, char* outExePathBuf, size_t outExePathBufSize);
+
+// Multi-Language Scripting (C++, Python, C#)
+SPACE_ENGINE_API SEStatus se_script_reload_all(SEEngineHandle* engine);
+SPACE_ENGINE_API SEStatus se_script_create_template(SEEngineHandle* engine, int32_t language, const char* scriptNameUtf8, char* outRelPathBuf, size_t outBufSize);
+SPACE_ENGINE_API SEStatus se_script_get_runtime_status(const SEEngineHandle* engine, SEScriptRuntimeStatus* outStatus);
+SPACE_ENGINE_API size_t   se_script_get_log_count(const SEEngineHandle* engine);
+SPACE_ENGINE_API SEStatus se_script_get_log_entry(const SEEngineHandle* engine, size_t index, SEScriptLogEntry* outEntry);
+SPACE_ENGINE_API void     se_script_clear_logs(SEEngineHandle* engine);
+SPACE_ENGINE_API void     se_input_set_key_state(SEEngineHandle* engine, int32_t keyCode, int32_t down);
+SPACE_ENGINE_API void     se_input_set_mouse_delta(SEEngineHandle* engine, float dx, float dy);
+
+// Authoritative Client-Server Multiplayer (Roblox Studio Architecture)
+SPACE_ENGINE_API SEStatus se_net_start_server(SEEngineHandle* engine, uint16_t port, uint32_t maxClients, uint32_t tickRateHz);
+SPACE_ENGINE_API SEStatus se_net_connect_client(SEEngineHandle* engine, const char* ipUtf8, uint16_t port);
+SPACE_ENGINE_API void     se_net_stop(SEEngineHandle* engine);
+SPACE_ENGINE_API void     se_net_poll(SEEngineHandle* engine, float dtSeconds);
+SPACE_ENGINE_API SEStatus se_net_send_client_input(SEEngineHandle* engine, float moveX, float moveY, float moveZ, float yawDeg, uint32_t buttons);
+SPACE_ENGINE_API SEStatus se_net_get_stats(const SEEngineHandle* engine, SENetStats* outStats);
+SPACE_ENGINE_API SEStatus se_net_fire_server(SEEngineHandle* engine, const char* eventNameUtf8, const char* payloadUtf8);
+SPACE_ENGINE_API SEStatus se_net_fire_client(SEEngineHandle* engine, uint32_t peerId, const char* eventNameUtf8, const char* payloadUtf8);
+SPACE_ENGINE_API SEStatus se_net_fire_all_clients(SEEngineHandle* engine, const char* eventNameUtf8, const char* payloadUtf8);
+SPACE_ENGINE_API void     se_net_set_event_callbacks(SEEngineHandle* engine, SENetServerEventCb serverCb, SENetClientEventCb clientCb, void* userData);
 
 #ifdef __cplusplus
 }

@@ -42,6 +42,9 @@ public:
     void RestoreInitialState(const std::shared_ptr<DataModelRoot>& dataModel);
     void ClearSnapshots() { m_InitialSnapshots.clear(); }
 
+    using CollisionCallback = std::function<void(std::uint64_t, std::uint64_t)>;
+    void SetCollisionCallback(CollisionCallback cb) { m_OnCollision = std::move(cb); }
+
     void StepSimulation(const std::shared_ptr<DataModelRoot>& dataModel, float dt);
 
     static SATContactManifold TestSATBoxVsBox(const PartInstance& a, const PartInstance& b);
@@ -53,6 +56,7 @@ private:
     float m_TimeScale = 1.0f;
     bool m_Constrain2DPlane = false;
     std::unordered_map<std::uint64_t, PartTransformSnapshot> m_InitialSnapshots;
+    CollisionCallback m_OnCollision;
 };
 
 } // namespace SpaceEngine::Physics

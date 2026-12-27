@@ -58,5 +58,26 @@ int main(int argc, char* argv[]) {
     SpaceEngine::UI::MainWindow window(engine.get());
     window.show();
 
+    // Optional Roblox-style multiplayer test client launch:
+    // SpaceEngine.exe --client <projectDir> <ip> <port>
+    for (int i = 1; i + 3 < argc; ++i) {
+        if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--client")) {
+            const QByteArray projPath = QString::fromLocal8Bit(argv[i + 1]).toUtf8();
+            const QByteArray ipUtf8   = QString::fromLocal8Bit(argv[i + 2]).toUtf8();
+            const uint16_t port       = static_cast<uint16_t>(std::atoi(argv[i + 3]));
+            SEProjectInfo info{};
+            if (se_project_open(engine.get(), projPath.constData(), &info) == SE_OK) {
+                window.OpenProjectInEditor();
+                if (se_net_connect_client(engine.get(), ipUtf8.constData(), port) == SE_OK) {
+                    se_sim_set_state(engine.get(), SE_SIM_PLAY);
+                    window.setWindowTitle(QStringLiteral("Space Engine Client — %1:%2")
+                                              .arg(QString::fromUtf8(ipUtf8))
+                                              .arg(port));
+                }
+            }
+            break;
+        }
+    }
+
     return app.exec();
 }

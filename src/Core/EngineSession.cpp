@@ -1,6 +1,7 @@
 // File: src/Core/EngineSession.cpp
 #include "EngineSession.hpp"
 #include "../Audio/AudioPipeline.hpp"
+#include "../Project/CppProjectBuilder.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -163,6 +164,20 @@ SEStatus EngineSession::CreateProject(const SEProjectCreateParams& params, SEPro
     m_DataModel = std::move(scene);
     m_HasOpenProject = true;
     m_SimState = SE_SIM_EDIT;
+    m_Scripts.BindScene(m_ActiveProject.rootPath, m_DataModel);
+    m_Scripts.BindNetwork(&m_Network);
+    m_Network.BindScene(m_DataModel);
+    m_Network.SetServerEventHandler([this](std::uint32_t senderPeerId, const std::string& ev, const std::string& payload) {
+        m_Scripts.NotifyServerEvent(senderPeerId, ev, payload);
+        if (m_UserServerEventCb) m_UserServerEventCb(senderPeerId, ev.c_str(), payload.c_str(), m_UserNetEventData);
+    });
+    m_Network.SetClientEventHandler([this](const std::string& ev, const std::string& payload) {
+        m_Scripts.NotifyClientEvent(ev, payload);
+        if (m_UserClientEventCb) m_UserClientEventCb(ev.c_str(), payload.c_str(), m_UserNetEventData);
+    });
+    m_Physics.SetCollisionCallback([this](std::uint64_t a, std::uint64_t b) {
+        m_Scripts.NotifyCollision(a, b);
+    });
     ApplyProjectPresets();
 
     if (outInfo) {
@@ -188,6 +203,20 @@ SEStatus EngineSession::OpenProject(const std::string& pathUtf8, SEProjectInfo* 
     m_DataModel = std::move(scene);
     m_HasOpenProject = true;
     m_SimState = SE_SIM_EDIT;
+    m_Scripts.BindScene(m_ActiveProject.rootPath, m_DataModel);
+    m_Scripts.BindNetwork(&m_Network);
+    m_Network.BindScene(m_DataModel);
+    m_Network.SetServerEventHandler([this](std::uint32_t senderPeerId, const std::string& ev, const std::string& payload) {
+        m_Scripts.NotifyServerEvent(senderPeerId, ev, payload);
+        if (m_UserServerEventCb) m_UserServerEventCb(senderPeerId, ev.c_str(), payload.c_str(), m_UserNetEventData);
+    });
+    m_Network.SetClientEventHandler([this](const std::string& ev, const std::string& payload) {
+        m_Scripts.NotifyClientEvent(ev, payload);
+        if (m_UserClientEventCb) m_UserClientEventCb(ev.c_str(), payload.c_str(), m_UserNetEventData);
+    });
+    m_Physics.SetCollisionCallback([this](std::uint64_t a, std::uint64_t b) {
+        m_Scripts.NotifyCollision(a, b);
+    });
     ApplyProjectPresets();
 
     if (outInfo) {
@@ -216,8 +245,11 @@ SEStatus EngineSession::SaveProject() {
 
 SEStatus EngineSession::CloseProject() {
     if (m_SimState != SE_SIM_EDIT && m_DataModel) {
+        m_Scripts.StopAll();
         m_Physics.RestoreInitialState(m_DataModel);
     }
+    m_Network.UnbindScene();
+    m_Scripts.UnbindScene();
     m_SimState = SE_SIM_EDIT;
     m_Physics.ClearSnapshots();
     m_SelectedUuid = 0;
@@ -311,9 +343,16 @@ SEStatus EngineSession::ResizeViewport(std::uint32_t width, std::uint32_t height
 Graphics::SceneRenderConfig EngineSession::BuildRenderConfig() const {
     Graphics::SceneRenderConfig cfg;
     cfg.templateType = m_HasOpenProject ? m_ActiveProject.templateType : SE_TEMPLATE_3D_PC;
+    cfg.quality = m_RenderQuality;
     cfg.showGrid = m_HasOpenProject ? m_ActiveProject.showGrid : true;
     cfg.grid2DStep = std::max(m_MoveSnapStep, 0.25f);
     cfg.lightTint = m_LightTint;
+    cfg.bloomEnabled = (m_PostParams.bloomEnabled != 0);
+    cfg.bloomThreshold = m_PostParams.bloomThreshold;
+    cfg.bloomIntensity = m_PostParams.bloomIntensity;
+    cfg.ssaoEnabled = (m_PostParams.ssaoEnabled != 0);
+    cfg.ssaoStrength = m_PostParams.ssaoStrength;
+    cfg.exposure = m_PostParams.exposure;
 
     if (m_DataModel && m_DataModel->lighting()) {
         cfg.clockTime = m_DataModel->lighting()->clockTime();
@@ -650,6 +689,9 @@ SEStatus EngineSession::SetSimulationState(SESimulationState state) {
     if (state == SE_SIM_PLAY) {
         if (m_SimState == SE_SIM_EDIT) {
             m_Physics.CaptureInitialState(m_DataModel);
+            m_FixedTimeAccum = 0.0f;
+            m_Scripts.ReloadAll();
+            m_Scripts.StartAll();
         }
         m_SimState = SE_SIM_PLAY;
     } else if (state == SE_SIM_PAUSE) {
@@ -657,6 +699,7 @@ SEStatus EngineSession::SetSimulationState(SESimulationState state) {
             m_SimState = SE_SIM_PAUSE;
         }
     } else if (state == SE_SIM_EDIT) {
+        m_Scripts.StopAll();
         m_Physics.RestoreInitialState(m_DataModel);
         m_SimState = SE_SIM_EDIT;
     }
@@ -664,8 +707,22 @@ SEStatus EngineSession::SetSimulationState(SESimulationState state) {
 }
 
 void EngineSession::StepSimulation(float dtSeconds) {
+    m_Network.Poll(dtSeconds);
     if (m_SimState == SE_SIM_PLAY && m_DataModel) {
-        m_Physics.StepSimulation(m_DataModel, dtSeconds);
+        const float dt = std::clamp(dtSeconds, 0.0f, 0.05f);
+        m_Scripts.StepUpdate(dt);
+        m_FixedTimeAccum += dt;
+        constexpr float kFixedDt = 1.0f / 60.0f;
+        int sub = 0;
+        while (m_FixedTimeAccum >= kFixedDt && sub < 4) {
+            m_Scripts.StepFixedUpdate(kFixedDt);
+            m_FixedTimeAccum -= kFixedDt;
+            ++sub;
+        }
+        // Only run authoritative physics on Solo or Server (Clients interpolate from Server!)
+        if (m_Network.GetRole() != SE_NET_CLIENT) {
+            m_Physics.StepSimulation(m_DataModel, dt);
+        }
     }
 }
 
@@ -690,6 +747,7 @@ void EngineSession::RebuildNodeCache() const {
             info.isPart = (std::dynamic_pointer_cast<Scene::PartInstance>(node) != nullptr) ? 1 : 0;
             info.isLighting = (std::dynamic_pointer_cast<Scene::LightingService>(node) != nullptr) ? 1 : 0;
             info.isProtected = (node->uuid() <= 5 || node->name() == "Baseplate") ? 1 : 0;
+            info.isLight = (std::dynamic_pointer_cast<Scene::LightInstance>(node) != nullptr) ? 1 : 0;
             m_NodeCache.push_back(info);
 
             for (const auto& ch : node->children()) {
@@ -761,6 +819,30 @@ std::uint64_t EngineSession::SpawnPart(const std::string& shapeName) {
     return uuid;
 }
 
+std::uint64_t EngineSession::SpawnLight(SELightType lightType) {
+    if (!m_DataModel || !m_DataModel->workspace()) return 0;
+    std::uint64_t uuid = m_DataModel->allocateUuid();
+    const char* prefix = (lightType == SE_LIGHT_SPOT) ? "SpotLight_" :
+                         (lightType == SE_LIGHT_DIRECTIONAL) ? "DirLight_" : "PointLight_";
+    auto light = std::make_shared<Scene::LightInstance>(prefix + std::to_string(uuid - 999), uuid, static_cast<int>(lightType));
+    Core::Vec3 pos = m_Camera.GetPosition() + m_Camera.GetForward() * 6.0f;
+    pos.y = std::max(pos.y, 4.0f);
+    light->setPosition(pos);
+    light->setDirection({0.0f, -1.0f, 0.0f});
+    if (lightType == SE_LIGHT_SPOT) {
+        light->setColor({1.0f, 0.92f, 0.78f});
+        light->setIntensity(14.0f);
+        light->setRange(26.0f);
+    } else {
+        light->setColor({0.95f, 0.86f, 0.72f});
+        light->setIntensity(10.0f);
+        light->setRange(22.0f);
+    }
+    light->setParent(m_DataModel->workspace());
+    m_SelectedUuid = uuid;
+    return uuid;
+}
+
 std::uint64_t EngineSession::DuplicateNode(std::uint64_t uuid) {
     if (!m_DataModel || !m_DataModel->workspace()) return 0;
     auto orig = std::dynamic_pointer_cast<Scene::PartInstance>(m_DataModel->findByUuid(uuid));
@@ -778,6 +860,12 @@ std::uint64_t EngineSession::DuplicateNode(std::uint64_t uuid) {
     copy->setColor(orig->color());
     copy->setAnchored(orig->anchored());
     copy->setRoughness(orig->roughness());
+    copy->setMetallic(orig->metallic());
+    copy->setAo(orig->ao());
+    copy->setEmissiveColor(orig->emissiveColor());
+    copy->setEmissiveStrength(orig->emissiveStrength());
+    copy->setNormalMapPath(orig->normalMapPath());
+    copy->setNormalStrength(orig->normalStrength());
     copy->setLayerOrder(orig->layerOrder());
     copy->setParent(m_DataModel->workspace());
     m_SelectedUuid = newUuid;
@@ -840,6 +928,19 @@ SEStatus EngineSession::GetPartState(std::uint64_t uuid, SEPartState* outState) 
     outState->roughness = part->roughness();
     outState->layerOrder = part->layerOrder();
     outState->isBaseplate = (part->name() == "Baseplate") ? 1 : 0;
+    outState->metallic = part->metallic();
+    outState->ao = part->ao();
+    outState->emissiveColor = {part->emissiveColor().x, part->emissiveColor().y, part->emissiveColor().z};
+    outState->emissiveStrength = part->emissiveStrength();
+    outState->normalStrength = part->normalStrength();
+    CopyCString(outState->normalMapPath, sizeof(outState->normalMapPath), part->normalMapPath());
+    outState->scriptLanguage = part->scriptLanguage();
+    outState->scriptEnabled = part->scriptEnabled() ? 1 : 0;
+    CopyCString(outState->scriptPath, sizeof(outState->scriptPath), part->scriptPath());
+    outState->netId = part->netId();
+    outState->ownerPeerId = part->ownerPeerId();
+    outState->replicateTransform = part->replicateTransform() ? 1 : 0;
+    outState->replicateProperties = part->replicateProperties() ? 1 : 0;
     return SE_OK;
 }
 
@@ -882,7 +983,170 @@ SEStatus EngineSession::SetPartState(const SEPartState& state) {
         part->setAnchored(state.anchored != 0);
     }
     part->setRoughness(state.roughness);
+    part->setMetallic(state.metallic);
+    part->setAo(state.ao);
+    part->setEmissiveColor({state.emissiveColor.x, state.emissiveColor.y, state.emissiveColor.z});
+    part->setEmissiveStrength(state.emissiveStrength);
+    part->setNormalStrength(state.normalStrength);
+    part->setNormalMapPath(state.normalMapPath);
+    part->setScriptLanguage(state.scriptLanguage);
+    part->setScriptEnabled(state.scriptEnabled != 0);
+    part->setScriptPath(state.scriptPath);
+    if (state.netId != 0) part->setNetId(state.netId);
+    part->setOwnerPeerId(state.ownerPeerId);
+    part->setReplicateTransform(state.replicateTransform != 0);
+    part->setReplicateProperties(state.replicateProperties != 0);
     return SE_OK;
+}
+
+SEStatus EngineSession::GetLightState(std::uint64_t uuid, SELightState* outState) const {
+    if (!outState || !m_DataModel) return SE_ERR_INVALID_ARG;
+    auto light = std::dynamic_pointer_cast<Scene::LightInstance>(m_DataModel->findByUuid(uuid));
+    if (!light) return SE_ERR_NOT_FOUND;
+    std::memset(outState, 0, sizeof(*outState));
+    outState->uuid = light->uuid();
+    CopyCString(outState->name, sizeof(outState->name), light->name());
+    outState->lightType = static_cast<SELightType>(light->lightType());
+    outState->position = {light->position().x, light->position().y, light->position().z};
+    outState->direction = {light->direction().x, light->direction().y, light->direction().z};
+    outState->color = {light->color().x, light->color().y, light->color().z};
+    outState->intensity = light->intensity();
+    outState->range = light->range();
+    outState->innerConeDeg = light->innerConeDeg();
+    outState->outerConeDeg = light->outerConeDeg();
+    outState->enabled = light->enabled() ? 1 : 0;
+    return SE_OK;
+}
+
+SEStatus EngineSession::SetLightState(const SELightState& state) {
+    ClearError();
+    if (!m_DataModel) return SE_ERR_STATE;
+    auto light = std::dynamic_pointer_cast<Scene::LightInstance>(m_DataModel->findByUuid(state.uuid));
+    if (!light) return SE_ERR_NOT_FOUND;
+    if (state.name[0] != '\0') light->setName(state.name);
+    light->setLightType(static_cast<int>(state.lightType));
+    light->setPosition({state.position.x, state.position.y, state.position.z});
+    light->setDirection({state.direction.x, state.direction.y, state.direction.z});
+    light->setColor({state.color.x, state.color.y, state.color.z});
+    light->setIntensity(state.intensity);
+    light->setRange(state.range);
+    light->setInnerConeDeg(state.innerConeDeg);
+    light->setOuterConeDeg(state.outerConeDeg);
+    light->setEnabled(state.enabled != 0);
+    return SE_OK;
+}
+
+SEStatus EngineSession::BuildCppProject(const std::string& projectDirUtf8,
+                                        const std::string& outputDirOverrideUtf8,
+                                        SEBuildLogCallback logCb,
+                                        void* userData,
+                                        std::string& outExePathUtf8) {
+    ClearError();
+    std::string dir = projectDirUtf8;
+    if (dir.empty() && m_HasOpenProject) {
+        SaveProject();
+        dir = Project::ProjectManager::PathToUtf8(m_ActiveProject.rootPath);
+    }
+    std::string err;
+    SEStatus st = Project::CppProjectBuilder::BuildStandaloneExecutable(
+        dir, outputDirOverrideUtf8, logCb, userData, outExePathUtf8, err);
+    if (st != SE_OK) {
+        SetError(err);
+    }
+    return st;
+}
+
+SEStatus EngineSession::ReloadAllScripts() {
+    ClearError();
+    if (!IsProjectOpen()) { SetError("No project open"); return SE_ERR_STATE; }
+    return m_Scripts.ReloadAll();
+}
+
+SEStatus EngineSession::CreateScriptTemplate(int32_t language, const std::string& name, std::string& outRelPath) {
+    ClearError();
+    if (!IsProjectOpen()) { SetError("No project open"); return SE_ERR_STATE; }
+    std::string err;
+    SEStatus st = m_Scripts.CreateScriptTemplate(static_cast<SEScriptLanguage>(language), name, outRelPath, err);
+    if (st != SE_OK) SetError(err);
+    return st;
+}
+
+SEStatus EngineSession::GetScriptRuntimeStatus(SEScriptRuntimeStatus* outStatus) const {
+    if (!outStatus) return SE_ERR_INVALID_ARG;
+    m_Scripts.FillRuntimeStatus(*outStatus);
+    return SE_OK;
+}
+
+std::size_t EngineSession::GetScriptLogCount() const {
+    return m_Scripts.GetLogCount();
+}
+
+SEStatus EngineSession::GetScriptLogEntry(std::size_t index, SEScriptLogEntry* outEntry) const {
+    if (!outEntry) return SE_ERR_INVALID_ARG;
+    return m_Scripts.GetLogEntry(index, *outEntry) ? SE_OK : SE_ERR_INVALID_ARG;
+}
+
+void EngineSession::ClearScriptLogs() {
+    m_Scripts.ClearLogs();
+}
+
+void EngineSession::SetInputKeyState(int32_t keyCode, bool down) {
+    m_Scripts.SetKeyState(keyCode, down);
+}
+
+void EngineSession::SetInputMouseDelta(float dx, float dy) {
+    m_Scripts.SetMouseDelta(dx, dy);
+}
+
+SEStatus EngineSession::NetStartServer(uint16_t port, uint32_t maxClients, uint32_t tickRateHz) {
+    ClearError();
+    if (!m_DataModel) { SetError("No open scene"); return SE_ERR_STATE; }
+    m_Network.BindScene(m_DataModel);
+    std::string err;
+    SEStatus st = m_Network.StartServer(port, maxClients, tickRateHz, err);
+    if (st != SE_OK) SetError(err);
+    return st;
+}
+
+SEStatus EngineSession::NetConnectClient(const std::string& ipUtf8, uint16_t port) {
+    ClearError();
+    if (!m_DataModel) { SetError("No open scene"); return SE_ERR_STATE; }
+    m_Network.BindScene(m_DataModel);
+    std::string err;
+    SEStatus st = m_Network.ConnectClient(ipUtf8, port, err);
+    if (st != SE_OK) SetError(err);
+    return st;
+}
+
+void EngineSession::NetStop() { m_Network.Stop(); }
+void EngineSession::NetPoll(float dtSeconds) { m_Network.Poll(dtSeconds); }
+
+SEStatus EngineSession::NetSendClientInput(float moveX, float moveY, float moveZ, float yawDeg, uint32_t buttons) {
+    return m_Network.SendClientInput(moveX, moveY, moveZ, yawDeg, buttons);
+}
+
+SEStatus EngineSession::NetGetStats(SENetStats* outStats) const {
+    if (!outStats) return SE_ERR_INVALID_ARG;
+    m_Network.FillStats(*outStats);
+    return SE_OK;
+}
+
+SEStatus EngineSession::NetFireServer(const std::string& eventName, const std::string& payload) {
+    return m_Network.FireServer(eventName, payload) ? SE_OK : SE_ERR_STATE;
+}
+
+SEStatus EngineSession::NetFireClient(uint32_t peerId, const std::string& eventName, const std::string& payload) {
+    return m_Network.FireClient(peerId, eventName, payload) ? SE_OK : SE_ERR_STATE;
+}
+
+SEStatus EngineSession::NetFireAllClients(const std::string& eventName, const std::string& payload) {
+    return m_Network.FireAllClients(eventName, payload) ? SE_OK : SE_ERR_STATE;
+}
+
+void EngineSession::NetSetEventCallbacks(SENetServerEventCb serverCb, SENetClientEventCb clientCb, void* userData) {
+    m_UserServerEventCb = serverCb;
+    m_UserClientEventCb = clientCb;
+    m_UserNetEventData = userData;
 }
 
 SEStatus EngineSession::GetLightingState(SELightingState* outState) const {
@@ -1789,6 +2053,149 @@ SPACE_ENGINE_API SEStatus se_web_export_mp4_ex(SEEngineHandle* engine, const cha
     auto* s = AsSession(engine);
     if (!s || !outputMp4PathUtf8) return SE_ERR_INVALID_ARG;
     return s->WebExportMp4(projectDirUtf8 ? projectDirUtf8 : "", outputMp4PathUtf8, width, height, fps, bitrateKbps, workers);
+}
+
+SPACE_ENGINE_API void se_renderer_set_quality(SEEngineHandle* engine, SERenderQuality quality) {
+    if (auto* s = AsSession(engine)) s->SetRenderQuality(quality);
+}
+
+SPACE_ENGINE_API SERenderQuality se_renderer_get_quality(const SEEngineHandle* engine) {
+    const auto* s = AsSession(engine);
+    return s ? s->GetRenderQuality() : SE_QUALITY_HIGH;
+}
+
+SPACE_ENGINE_API void se_renderer_set_post_params(SEEngineHandle* engine, const SEPostProcessParams* params) {
+    if (auto* s = AsSession(engine); s && params) s->SetPostProcessParams(*params);
+}
+
+SPACE_ENGINE_API SEStatus se_renderer_get_post_params(const SEEngineHandle* engine, SEPostProcessParams* outParams) {
+    const auto* s = AsSession(engine);
+    if (!s || !outParams) return SE_ERR_INVALID_ARG;
+    *outParams = s->GetPostProcessParams();
+    return SE_OK;
+}
+
+SPACE_ENGINE_API uint64_t se_scene_spawn_light(SEEngineHandle* engine, SELightType lightType) {
+    auto* s = AsSession(engine);
+    return s ? s->SpawnLight(lightType) : 0;
+}
+
+SPACE_ENGINE_API SEStatus se_light_get_state(const SEEngineHandle* engine, uint64_t uuid, SELightState* outState) {
+    const auto* s = AsSession(engine);
+    return s ? s->GetLightState(uuid, outState) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_light_set_state(SEEngineHandle* engine, const SELightState* state) {
+    auto* s = AsSession(engine);
+    if (!s || !state) return SE_ERR_INVALID_ARG;
+    return s->SetLightState(*state);
+}
+
+SPACE_ENGINE_API SEStatus se_project_build_cpp(SEEngineHandle* engine, const char* projectDirUtf8, const char* outputDirOverrideUtf8, SEBuildLogCallback logCb, void* userData, char* outExePathBuf, size_t outExePathBufSize) {
+    auto* s = AsSession(engine);
+    if (!s) return SE_ERR_INVALID_ARG;
+    std::string exePath;
+    SEStatus st = s->BuildCppProject(projectDirUtf8 ? projectDirUtf8 : "",
+                                     outputDirOverrideUtf8 ? outputDirOverrideUtf8 : "",
+                                     logCb, userData, exePath);
+    if (st == SE_OK && outExePathBuf && outExePathBufSize > 0) {
+        std::size_t n = std::min(exePath.size(), outExePathBufSize - 1);
+        std::memcpy(outExePathBuf, exePath.data(), n);
+        outExePathBuf[n] = '\0';
+    }
+    return st;
+}
+
+SPACE_ENGINE_API SEStatus se_script_reload_all(SEEngineHandle* engine) {
+    auto* s = AsSession(engine);
+    return s ? s->ReloadAllScripts() : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_script_create_template(SEEngineHandle* engine, int32_t language, const char* scriptNameUtf8, char* outRelPathBuf, size_t outBufSize) {
+    auto* s = AsSession(engine);
+    if (!s || !scriptNameUtf8) return SE_ERR_INVALID_ARG;
+    std::string rel;
+    SEStatus st = s->CreateScriptTemplate(language, scriptNameUtf8, rel);
+    if (st == SE_OK && outRelPathBuf && outBufSize > 0) {
+        std::size_t n = std::min(rel.size(), outBufSize - 1);
+        std::memcpy(outRelPathBuf, rel.data(), n);
+        outRelPathBuf[n] = '\0';
+    }
+    return st;
+}
+
+SPACE_ENGINE_API SEStatus se_script_get_runtime_status(const SEEngineHandle* engine, SEScriptRuntimeStatus* outStatus) {
+    const auto* s = AsSession(engine);
+    return s ? s->GetScriptRuntimeStatus(outStatus) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API size_t se_script_get_log_count(const SEEngineHandle* engine) {
+    const auto* s = AsSession(engine);
+    return s ? s->GetScriptLogCount() : 0;
+}
+
+SPACE_ENGINE_API SEStatus se_script_get_log_entry(const SEEngineHandle* engine, size_t index, SEScriptLogEntry* outEntry) {
+    const auto* s = AsSession(engine);
+    return s ? s->GetScriptLogEntry(index, outEntry) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API void se_script_clear_logs(SEEngineHandle* engine) {
+    if (auto* s = AsSession(engine)) s->ClearScriptLogs();
+}
+
+SPACE_ENGINE_API void se_input_set_key_state(SEEngineHandle* engine, int32_t keyCode, int32_t down) {
+    if (auto* s = AsSession(engine)) s->SetInputKeyState(keyCode, down != 0);
+}
+
+SPACE_ENGINE_API void se_input_set_mouse_delta(SEEngineHandle* engine, float dx, float dy) {
+    if (auto* s = AsSession(engine)) s->SetInputMouseDelta(dx, dy);
+}
+
+SPACE_ENGINE_API SEStatus se_net_start_server(SEEngineHandle* engine, uint16_t port, uint32_t maxClients, uint32_t tickRateHz) {
+    auto* s = AsSession(engine);
+    return s ? s->NetStartServer(port, maxClients, tickRateHz) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_net_connect_client(SEEngineHandle* engine, const char* ipUtf8, uint16_t port) {
+    auto* s = AsSession(engine);
+    return (s && ipUtf8) ? s->NetConnectClient(ipUtf8, port) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API void se_net_stop(SEEngineHandle* engine) {
+    if (auto* s = AsSession(engine)) s->NetStop();
+}
+
+SPACE_ENGINE_API void se_net_poll(SEEngineHandle* engine, float dtSeconds) {
+    if (auto* s = AsSession(engine)) s->NetPoll(dtSeconds);
+}
+
+SPACE_ENGINE_API SEStatus se_net_send_client_input(SEEngineHandle* engine, float moveX, float moveY, float moveZ, float yawDeg, uint32_t buttons) {
+    auto* s = AsSession(engine);
+    return s ? s->NetSendClientInput(moveX, moveY, moveZ, yawDeg, buttons) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_net_get_stats(const SEEngineHandle* engine, SENetStats* outStats) {
+    const auto* s = AsSession(engine);
+    return s ? s->NetGetStats(outStats) : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_net_fire_server(SEEngineHandle* engine, const char* eventNameUtf8, const char* payloadUtf8) {
+    auto* s = AsSession(engine);
+    return (s && eventNameUtf8) ? s->NetFireServer(eventNameUtf8, payloadUtf8 ? payloadUtf8 : "") : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_net_fire_client(SEEngineHandle* engine, uint32_t peerId, const char* eventNameUtf8, const char* payloadUtf8) {
+    auto* s = AsSession(engine);
+    return (s && eventNameUtf8) ? s->NetFireClient(peerId, eventNameUtf8, payloadUtf8 ? payloadUtf8 : "") : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API SEStatus se_net_fire_all_clients(SEEngineHandle* engine, const char* eventNameUtf8, const char* payloadUtf8) {
+    auto* s = AsSession(engine);
+    return (s && eventNameUtf8) ? s->NetFireAllClients(eventNameUtf8, payloadUtf8 ? payloadUtf8 : "") : SE_ERR_INVALID_ARG;
+}
+
+SPACE_ENGINE_API void se_net_set_event_callbacks(SEEngineHandle* engine, SENetServerEventCb serverCb, SENetClientEventCb clientCb, void* userData) {
+    if (auto* s = AsSession(engine)) s->NetSetEventCallbacks(serverCb, clientCb, userData);
 }
 
 } // extern "C"

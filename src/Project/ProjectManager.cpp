@@ -1097,25 +1097,55 @@ SEStatus ProjectManager::WriteSceneJson(const std::filesystem::path& sceneFile,
     }
 
     json partsArr = json::array();
+    json lightsArr = json::array();
     for (const auto& child : scene->workspace()->children()) {
-        auto part = std::dynamic_pointer_cast<Scene::PartInstance>(child);
-        if (!part) continue;
-        Core::Vec3 p = part->position();
-        Core::Vec3 r = part->rotation();
-        Core::Vec3 s = part->size();
-        Core::Vec3 c = part->color();
-        partsArr.push_back({
-            {"uuid", part->uuid()},
-            {"name", part->name()},
-            {"shape", part->shape()},
-            {"position", {p.x, p.y, p.z}},
-            {"rotation", {r.x, r.y, r.z}},
-            {"size",     {s.x, s.y, s.z}},
-            {"color",    {c.x, c.y, c.z}},
-            {"anchored", part->anchored()},
-            {"roughness", part->roughness()},
-            {"layerOrder", part->layerOrder()}
-        });
+        if (auto part = std::dynamic_pointer_cast<Scene::PartInstance>(child)) {
+            Core::Vec3 p = part->position();
+            Core::Vec3 r = part->rotation();
+            Core::Vec3 s = part->size();
+            Core::Vec3 c = part->color();
+            Core::Vec3 em = part->emissiveColor();
+            partsArr.push_back({
+                {"uuid", part->uuid()},
+                {"name", part->name()},
+                {"shape", part->shape()},
+                {"position", {p.x, p.y, p.z}},
+                {"rotation", {r.x, r.y, r.z}},
+                {"size",     {s.x, s.y, s.z}},
+                {"color",    {c.x, c.y, c.z}},
+                {"anchored", part->anchored()},
+                {"roughness", part->roughness()},
+                {"metallic", part->metallic()},
+                {"ao", part->ao()},
+                {"emissiveColor", {em.x, em.y, em.z}},
+                {"emissiveStrength", part->emissiveStrength()},
+                {"normalMapPath", part->normalMapPath()},
+                {"normalStrength", part->normalStrength()},
+                {"layerOrder", part->layerOrder()},
+                {"script", {
+                    {"language", part->scriptLanguage()},
+                    {"path", part->scriptPath()},
+                    {"enabled", part->scriptEnabled()}
+                }}
+            });
+        } else if (auto light = std::dynamic_pointer_cast<Scene::LightInstance>(child)) {
+            Core::Vec3 lp = light->position();
+            Core::Vec3 ld = light->direction();
+            Core::Vec3 lc = light->color();
+            lightsArr.push_back({
+                {"uuid", light->uuid()},
+                {"name", light->name()},
+                {"lightType", light->lightType()},
+                {"position", {lp.x, lp.y, lp.z}},
+                {"direction", {ld.x, ld.y, ld.z}},
+                {"color", {lc.x, lc.y, lc.z}},
+                {"intensity", light->intensity()},
+                {"range", light->range()},
+                {"innerConeDeg", light->innerConeDeg()},
+                {"outerConeDeg", light->outerConeDeg()},
+                {"enabled", light->enabled()}
+            });
+        }
     }
 
     json doc = {
@@ -1125,7 +1155,8 @@ SEStatus ProjectManager::WriteSceneJson(const std::filesystem::path& sceneFile,
             {"brightness", scene->lighting()->brightness()},
             {"sdfGiEnabled", scene->lighting()->sdfGiEnabled()}
         }},
-        {"parts", std::move(partsArr)}
+        {"parts", std::move(partsArr)},
+        {"lights", std::move(lightsArr)}
     };
 
     return AtomicWriteString(sceneFile, doc.dump(2) + "\n", outError) ? SE_OK : SE_ERR_IO;
@@ -1242,6 +1273,40 @@ SEStatus ProjectManager::ReadAndValidateSceneJson(const std::filesystem::path& s
             }
         }
 
+        float metallic = 0.0f;
+        if (item.contains("metallic")) {
+            if (!item["metallic"].is_number()) { outError = "Part 'metallic' must be number"; return SE_ERR_JSON_SCHEMA; }
+            metallic = item["metallic"].get<float>();
+            if (!std::isfinite(metallic) || metallic < 0.0f || metallic > 1.0f) { outError = "Part 'metallic' out of [0, 1]"; return SE_ERR_JSON_SCHEMA; }
+        }
+        float ao = 1.0f;
+        if (item.contains("ao")) {
+            if (!item["ao"].is_number()) { outError = "Part 'ao' must be number"; return SE_ERR_JSON_SCHEMA; }
+            ao = item["ao"].get<float>();
+            if (!std::isfinite(ao) || ao < 0.0f || ao > 1.0f) { outError = "Part 'ao' out of [0, 1]"; return SE_ERR_JSON_SCHEMA; }
+        }
+        Core::Vec3 emCol{0.0f, 0.0f, 0.0f};
+        if (item.contains("emissiveColor")) {
+            if (!ReadJsonVec3(item, "emissiveColor", emCol, outError)) return SE_ERR_JSON_SCHEMA;
+        }
+        float emStr = 0.0f;
+        if (item.contains("emissiveStrength")) {
+            if (!item["emissiveStrength"].is_number()) { outError = "Part 'emissiveStrength' must be number"; return SE_ERR_JSON_SCHEMA; }
+            emStr = item["emissiveStrength"].get<float>();
+            if (!std::isfinite(emStr) || emStr < 0.0f || emStr > 20.0f) { outError = "Part 'emissiveStrength' out of [0, 20]"; return SE_ERR_JSON_SCHEMA; }
+        }
+        std::string normalMapPath;
+        if (item.contains("normalMapPath")) {
+            if (!item["normalMapPath"].is_string()) { outError = "Part 'normalMapPath' must be string"; return SE_ERR_JSON_SCHEMA; }
+            normalMapPath = item["normalMapPath"].get<std::string>();
+        }
+        float normalStr = 1.0f;
+        if (item.contains("normalStrength")) {
+            if (!item["normalStrength"].is_number()) { outError = "Part 'normalStrength' must be number"; return SE_ERR_JSON_SCHEMA; }
+            normalStr = item["normalStrength"].get<float>();
+            if (!std::isfinite(normalStr) || normalStr < 0.0f || normalStr > 2.0f) { outError = "Part 'normalStrength' out of [0, 2]"; return SE_ERR_JSON_SCHEMA; }
+        }
+
         scene->registerExistingUuid(uuid);
         auto part = std::make_shared<Scene::PartInstance>(item["name"].get<std::string>(), uuid);
         part->setShape(item["shape"].get<std::string>());
@@ -1251,8 +1316,67 @@ SEStatus ProjectManager::ReadAndValidateSceneJson(const std::filesystem::path& s
         part->setColor(col);
         part->setAnchored(item["anchored"].get<bool>());
         part->setRoughness(rough);
+        part->setMetallic(metallic);
+        part->setAo(ao);
+        part->setEmissiveColor(emCol);
+        part->setEmissiveStrength(emStr);
+        part->setNormalMapPath(normalMapPath);
+        part->setNormalStrength(normalStr);
         part->setLayerOrder(layerOrder);
+        if (item.contains("script") && item["script"].is_object()) {
+            const auto& sc = item["script"];
+            int lang = 0;
+            if (sc.contains("language")) {
+                if (sc["language"].is_number_integer()) {
+                    lang = sc["language"].get<int>();
+                } else if (sc["language"].is_string()) {
+                    std::string ls = sc["language"].get<std::string>();
+                    if (ls == "cpp" || ls == "c++") lang = 1;
+                    else if (ls == "python" || ls == "py") lang = 2;
+                    else if (ls == "csharp" || ls == "cs" || ls == "c#") lang = 3;
+                }
+            }
+            part->setScriptLanguage(lang);
+            if (sc.contains("path") && sc["path"].is_string()) {
+                part->setScriptPath(sc["path"].get<std::string>());
+            }
+            if (sc.contains("enabled") && sc["enabled"].is_boolean()) {
+                part->setScriptEnabled(sc["enabled"].get<bool>());
+            }
+        }
         part->setParent(scene->workspace());
+    }
+
+    if (doc.contains("lights")) {
+        if (!doc["lights"].is_array()) {
+            outError = "Scene 'lights' must be an array";
+            return SE_ERR_JSON_SCHEMA;
+        }
+        for (const auto& lItem : doc["lights"]) {
+            if (!lItem.is_object()) { outError = "Light entry must be object"; return SE_ERR_JSON_SCHEMA; }
+            if (!lItem.contains("uuid") || !lItem["uuid"].is_number_unsigned()) { outError = "Light missing uuid"; return SE_ERR_JSON_SCHEMA; }
+            std::uint64_t uuid = lItem["uuid"].get<std::uint64_t>();
+            if (uuid <= 5 || !seenUuids.insert(uuid).second) { outError = "Duplicate or reserved light uuid"; return SE_ERR_JSON_SCHEMA; }
+            std::string lname = lItem.value("name", "Light");
+            int ltype = lItem.value("lightType", 1);
+            Core::Vec3 lpos{0.0f, 6.0f, 0.0f}, ldir{0.0f, -1.0f, 0.0f}, lcol{1.0f, 0.95f, 0.85f};
+            if (!ReadJsonVec3(lItem, "position", lpos, outError) ||
+                !ReadJsonVec3(lItem, "direction", ldir, outError) ||
+                !ReadJsonVec3(lItem, "color", lcol, outError)) {
+                return SE_ERR_JSON_SCHEMA;
+            }
+            scene->registerExistingUuid(uuid);
+            auto light = std::make_shared<Scene::LightInstance>(lname, uuid, ltype);
+            light->setPosition(lpos);
+            light->setDirection(ldir);
+            light->setColor(lcol);
+            light->setIntensity(lItem.value("intensity", 8.0f));
+            light->setRange(lItem.value("range", 20.0f));
+            light->setInnerConeDeg(lItem.value("innerConeDeg", 20.0f));
+            light->setOuterConeDeg(lItem.value("outerConeDeg", 35.0f));
+            light->setEnabled(lItem.value("enabled", true));
+            light->setParent(scene->workspace());
+        }
     }
 
     outScene = std::move(scene);
