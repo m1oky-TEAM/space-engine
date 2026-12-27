@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "durationSec": 24.5,
+  "stressDict": {
+    "бегом": "бег+ом"
+  },
+  "lines": [
+    {
+      "id": "line_01_cmd_check",
+      "actor": "commander",
+      "speaker": "Командир",
+      "voice": "ru_RU-dmitri-medium",
+      "sileroSpeaker": "aidar",
+      "emotion": "calm",
+      "rate": "+0%",
+      "pitch": "+0Hz",
+      "start": 0.35,
+      "pan": -0.25,
+      "text": "Волков, доложи обстановку на посту. Связь проверил?"
+    },
+    {
+      "id": "line_02_rec_excuse",
+      "actor": "recruit",
+      "speaker": "Рядовой Волков",
+      "voice": "ru_RU-denis-medium",
+      "sileroSpeaker": "eugene",
+      "emotion": "scared",
+      "rate": "+0%",
+      "pitch": "+0Hz",
+      "start": 4.25,
+      "pan": 0.25,
+      "text": "Так точно... почти проверил... батарея чуть подсела."
+    },
+    {
+      "id": "line_03_cmd_fury",
+      "actor": "commander",
+      "speaker": "Командир",
+      "voice": "ru_RU-dmitri-medium",
+      "sileroSpeaker": "aidar",
+      "emotion": "furious",
+      "rate": "+2%",
+      "pitch": "+0Hz",
+      "start": 9.0,
+      "pan": -0.2,
+      "text": "Как это почти?! На посту рация молчит! Отставить! Упор лёжа принять!"
+    },
+    {
+      "id": "line_04a_rec_count",
+      "actor": "recruit",
+      "speaker": "Рядовой Волков",
+      "voice": "ru_RU-denis-medium",
+      "sileroSpeaker": "eugene",
+      "emotion": "tired",
+      "rate": "+0%",
+      "pitch": "+0Hz",
+      "start": 15.2,
+      "pan": 0.25,
+      "text": "Есть, командир... раз... два..."
+    },
+    {
+      "id": "line_04b_rec_promise",
+      "actor": "recruit",
+      "speaker": "Рядовой Волков",
+      "voice": "ru_RU-denis-medium",
+      "sileroSpeaker": "eugene",
+      "emotion": "tired",
+      "rate": "+0%",
+      "pitch": "+0Hz",
+      "start": 19.35,
+      "pan": 0.25,
+      "text": "Больше не повторится!"
+    },
+    {
+      "id": "line_05_cmd_final",
+      "actor": "commander",
+      "speaker": "Командир",
+      "voice": "ru_RU-dmitri-medium",
+      "sileroSpeaker": "aidar",
+      "emotion": "angry",
+      "rate": "+0%",
+      "pitch": "+0Hz",
+      "start": 21.65,
+      "pan": -0.22,
+      "text": "Ещё двадцать, и бегом менять аккумулятор!",
+      "ttsText": "Ещё двадцать, и бег+ом менять аккумулятор!"
+    }
+  ],
+  "breaths": [
+    {
+      "id": "br_cmd_pre_shout",
+      "actor": "commander",
+      "type": "sharp_inhale",
+      "phase": "inhale",
+      "start": 8.54,
+      "intensity": 0.72,
+      "gain": 0.72,
+      "pan": -0.2
+    },
+    {
+      "id": "br_cmd_post_shout",
+      "actor": "commander",
+      "type": "anger_exhale",
+      "phase": "exhale",
+      "start": 14.02,
+      "intensity": 0.8,
+      "gain": 0.78,
+      "pan": -0.2
+    },
+    {
+      "id": "br_rec_pu_in_1",
+      "actor": "recruit",
+      "type": "pushup_inhale",
+      "phase": "inhale",
+      "start": 14.66,
+      "fatigue": 0.3,
+      "intensity": 0.7,
+      "gain": 0.7,
+      "pan": 0.25
+    },
+    {
+      "id": "br_rec_pu_ex_mid",
+      "actor": "recruit",
+      "type": "pushup_exhale",
+      "phase": "exhale",
+      "start": 18.65,
+      "fatigue": 0.65,
+      "intensity": 0.9,
+      "gain": 0.88,
+      "pan": 0.25
+    },
+    {
+      "id": "br_rec_pu_pant_1",
+      "actor": "recruit",
+      "type": "tired_pant",
+      "phase": "exhale",
+      "start": 20.95,
+      "fatigue": 0.85,
+      "intensity": 0.95,
+      "gain": 0.88,
+      "pan": 0.25
+    },
+    {
+      "id": "br_rec_pu_pant_2",
+      "actor": "recruit",
+      "type": "tired_pant",
+      "phase": "exhale",
+      "start": 22.35,
+      "fatigue": 0.95,
+      "intensity": 0.95,
+      "gain": 0.85,
+      "pan": 0.25
+    },
+    {
+      "id": "br_rec_pu_pant_3",
+      "actor": "recruit",
+      "type": "tired_pant",
+      "phase": "exhale",
+      "start": 23.96,
+      "fatigue": 1.0,
+      "intensity": 0.95,
+      "gain": 0.82,
+      "pan": 0.25
+    }
+  ],
+  "sfx": [
+    {
+      "id": "sfx_radio_open",
+      "preset": "radio_click",
+      "start": 0.15,
+      "gain": 0.36
+    },
+    {
+      "id": "sfx_fury_impact",
+      "preset": "impact_hit",
+      "start": 8.98,
+      "gain": 0.42
+    },
+    {
+      "id": "sfx_drop_snow",
+      "preset": "snow_drop_cloth",
+      "duration": 0.95,
+      "start": 13.75,
+      "gain": 0.55
+    },
+    {
+      "id": "sfx_pushup_1",
+      "preset": "pushup_snow_press",
+      "start": 15.4,
+      "gain": 0.3
+    },
+    {
+      "id": "sfx_pushup_2",
+      "preset": "pushup_snow_press",
+      "start": 17.4,
+      "gain": 0.32
+    },
+    {
+      "id": "sfx_radio_close",
+      "preset": "radio_click",
+      "start": 24.05,
+      "gain": 0.34
+    }
+  ],
+  "music": [
+    {
+      "id": "winter_wind_bed",
+      "preset": "winter_wind_bed",
+      "start": 0.0,
+      "duration": 27.5,
+      "gain": 0.18,
+      "duckDb": -12.0,
+      "loop": true,
+      "wavFile": "audio/sfx/winter_wind_bed.wav"
+    }
+  ]
+}

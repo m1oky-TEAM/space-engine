@@ -1,0 +1,63 @@
+{
+  "durationSec": 12.0,
+  "voiceProfiles": {
+    "sokol": {
+      "voiceStyle": "native_ru",
+      "voice": "ru_RU-dmitri-medium"
+    }
+  },
+  "lines": [
+    {
+      "id": "line_01",
+      "actor": "sokol",
+      "speaker": "Сокол",
+      "start": 0.45,
+      "emotion": "combat",
+      "pan": -0.25,
+      "text": "Сокол, бегом! Шестеро ушли в три здания, Малая Токмачка, прикрываю бронёй!",
+      "wavFile": "audio/lines/line_01.wav"
+    },
+    {
+      "id": "line_02",
+      "actor": "sokol",
+      "speaker": "Сокол",
+      "start": 5.05,
+      "emotion": "panic",
+      "pan": -0.2,
+      "text": "Воздух! FPV, ложись!",
+      "wavFile": "audio/lines/line_02.wav"
+    },
+    {
+      "id": "line_03",
+      "actor": "captive_a",
+      "speaker": "Пленный",
+      "start": 8.4,
+      "emotion": "scared",
+      "pan": 0.28,
+      "text": "Не стреляйте! Мы сдаёмся, бросаем оружие!",
+      "wavFile": "audio/lines/line_03.wav"
+    }
+  ],
+  "sfx": [
+    {
+      "id": "sfx_explosion",
+      "preset": "explosion",
+      "start": 6.18,
+      "duration": 2.6,
+      "gain": 0.85,
+      "wavFile": "audio/sfx/sfx_explosion.wav"
+    }
+  ],
+  "music": [
+    {
+      "id": "bed_wind",
+      "preset": "winter_wind_bed",
+      "start": 0.0,
+      "duration": 12.4,
+      "gain": 0.14,
+      "duckDb": -13.0,
+      "loop": true,
+      "wavFile": "audio/sfx/bed_wind.wav"
+    }
+  ]
+}

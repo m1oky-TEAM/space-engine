@@ -1,0 +1,97 @@
+# Build outputs & compiler artifacts
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.o
+*.pch
+*.idb
+*.tlog
+*.lib
+*.exp
+*.so
+*.dylib
+*.a
+*.moc
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+imgui.ini
+
+# Keep required Windows WebView2 static loader library for out-of-the-box builds
+!libs/webview2/lib/x64/WebView2LoaderStatic.lib
+
+# Legacy archive (local only)
+Old/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Local downloaded neural TTS models & binaries
+libs/piper/
+libs/silero/
+*.onnx
+*.onnx.json
+*.pt
+
+# Generated demo media, renders & temporary QA/export artifacts
+demo_projects/**/*.mp4
+demo_projects/**/*.wav
+demo_projects/**/audio/lipsync.json
+demo_projects/**/audio/subtitles.json
+demo_projects/**/audio/breaths.json
+_qa_tmp/
+_verify_tmp/
+_screenshots_tmp/
+chunks_tmp/
+_mcp_qa_report.json
+_tmp_*.json
+*.wav.tmp
+*.json.tmp
+*.mp4.tmp
+*.log
+*.tmp
+
+# IDE & OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Secrets & local environment
+.env
+.env.*
+*.key
+*.pem
+
+# Local plans & tooling metadata (never track)
+plan.md
+PLAN.md
+.agent/
+.agents/
+.claude/
+.gemini/
+.cursor/
+.cursorrules
+.windsurf/
+.clinerules
+.aider*
+SKILL.md
+SKILL_*.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md

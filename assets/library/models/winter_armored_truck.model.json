@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "winter_armored_truck",
+  "name": "Бронегрузовик (зимний)",
+  "category": "prop",
+  "version": "1.0.0",
+  "basePreset": "armored_truck",
+  "tags": [
+    "vehicle",
+    "winter",
+    "military",
+    "prop"
+  ],
+  "defaultVoice": null,
+  "config": {
+    "type": "armored_truck",
+    "previewScale": 0.85
+  },
+  "customLayers": [],
+  "previewImage": "winter_armored_truck.png"
+}

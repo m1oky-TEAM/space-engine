@@ -1,0 +1,38 @@
+{
+  "lighting": {
+    "brightness": 2.0,
+    "clockTime": 14.0,
+    "sdfGiEnabled": false
+  },
+  "parts": [
+    {
+      "anchored": true,
+      "color": [
+        0.11999999731779099,
+        0.11999999731779099,
+        0.14000000059604645
+      ],
+      "layerOrder": 0,
+      "name": "Baseplate",
+      "position": [
+        0.0,
+        -0.5,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 0.6499999761581421,
+      "shape": "Cube",
+      "size": [
+        32.0,
+        1.0,
+        32.0
+      ],
+      "uuid": 100
+    }
+  ],
+  "schemaVersion": 1
+}

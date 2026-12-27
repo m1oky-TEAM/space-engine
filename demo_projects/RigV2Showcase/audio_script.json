@@ -1,0 +1,59 @@
+{
+  "durationSec": 10.0,
+  "lines": [
+    {
+      "id": "line_01",
+      "actor": "commander",
+      "speaker": "Командир",
+      "start": 0.45,
+      "emotion": "calm",
+      "voice": "ru_RU-dmitri-medium",
+      "pan": -0.25,
+      "text": "Проверь этот ящик на столе, доложи по форме.",
+      "wavFile": "audio/lines/line_01.wav"
+    },
+    {
+      "id": "line_02",
+      "actor": "soldier",
+      "speaker": "Боец",
+      "start": 3.05,
+      "emotion": "calm",
+      "voice": "ru_RU-denis-medium",
+      "pan": 0.25,
+      "text": "Принял, груз на месте.",
+      "wavFile": "audio/lines/line_02.wav"
+    },
+    {
+      "id": "line_03",
+      "actor": "commander",
+      "speaker": "Командир",
+      "start": 5.8,
+      "emotion": "angry",
+      "voice": "ru_RU-dmitri-medium",
+      "pan": -0.25,
+      "text": "Отлично, к бою! Занимаем позиции.",
+      "wavFile": "audio/lines/line_03.wav"
+    }
+  ],
+  "sfx": [
+    {
+      "id": "sfx_radio",
+      "preset": "radio_click",
+      "start": 3.85,
+      "gain": 0.42,
+      "wavFile": "audio/sfx/sfx_radio.wav"
+    }
+  ],
+  "music": [
+    {
+      "id": "bed_wind",
+      "preset": "winter_wind_bed",
+      "start": 0.0,
+      "duration": 10.4,
+      "gain": 0.16,
+      "duckDb": -12.0,
+      "loop": true,
+      "wavFile": "audio/sfx/bed_wind.wav"
+    }
+  ]
+}

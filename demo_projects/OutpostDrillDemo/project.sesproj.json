@@ -1,0 +1,26 @@
+{
+  "lastOpenedUtc": "2026-12-25T08:13:09Z",
+  "name": "OutpostDrillDemo",
+  "platform": "video",
+  "previewFile": "preview.png",
+  "resolution": {
+    "height": 1080,
+    "width": 1920
+  },
+  "sceneFile": "scenes/main.sesscene.json",
+  "schemaVersion": 1,
+  "settings": {
+    "mobilePortrait": false,
+    "showGrid": true,
+    "showSafeZones": false,
+    "showcaseTurntable": false,
+    "simGravity": -9.8100004196167,
+    "simTimeScale": 1.0,
+    "videoBitrateKbps": 12000,
+    "videoDurationSec": 16,
+    "videoUseOrtho": false
+  },
+  "targetFps": 30,
+  "template": "web_anim",
+  "webEntryFile": "web/index.html"
+}

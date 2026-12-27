@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "captive_a",
+  "name": "Иностранный боец",
+  "category": "character",
+  "version": "2.1.0",
+  "basePreset": "ranger",
+  "tags": ["combat", "accented", "surrender"],
+  "defaultVoice": {
+    "voiceStyle": "accented",
+    "accentProfile": "western",
+    "accentLocale": "en-US",
+    "voice": "ru_RU-denis-medium"
+  },
+  "config": {
+    "headgear": "helmet",
+    "headgearColor": "#4C5042",
+    "coat": "#555B48",
+    "pants": "#3E4337",
+    "vest": "#373C31",
+    "hasVest": true,
+    "patchText": "FRN",
+    "patchColor": "#C4A85A",
+    "handItem": "none",
+    "nvg": false
+  },
+  "customLayers": []
+}

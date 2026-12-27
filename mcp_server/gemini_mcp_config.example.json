@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "space-engine-studio": {
+      "command": "python",
+      "args": [
+        "<PATH_TO_SPACE_ENGINE>/mcp_server/server.py"
+      ],
+      "env": {
+        "SPACE_ENGINE_CORE_DLL": "<PATH_TO_SPACE_ENGINE>/build-qt/space_engine_core.dll"
+      },
+      "description": "Local Space Engine Studio 2D/2.5D Animation Studio MCP server (copy into ~/.gemini/config/mcp_config.json and set <PATH_TO_SPACE_ENGINE>)."
+    }
+  }
+}

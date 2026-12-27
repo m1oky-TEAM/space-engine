@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "durationSec": 12.0,
+  "lines": [
+    {
+      "id": "line_01",
+      "actor": "commander",
+      "speaker": "Командир",
+      "voice": "ru-RU-DmitryNeural",
+      "emotion": "calm",
+      "start": 0.4,
+      "pan": -0.25,
+      "text": "Боец, проверь связь и доложи обстановку на северном посту."
+    },
+    {
+      "id": "line_02",
+      "actor": "commander",
+      "speaker": "Командир",
+      "voice": "ru-RU-DmitryNeural",
+      "emotion": "furious",
+      "start": 6.0,
+      "pan": -0.2,
+      "text": "Отставить разговоры! Быстро на исходную позицию!"
+    }
+  ],
+  "sfx": [
+    {
+      "id": "radio_click",
+      "preset": "radio_click",
+      "start": 0.25,
+      "gain": 0.5
+    },
+    {
+      "id": "impact_hit",
+      "preset": "impact_hit",
+      "start": 6.05,
+      "gain": 0.7
+    }
+  ],
+  "music": [
+    {
+      "id": "winter_wind_bed",
+      "preset": "winter_wind_bed",
+      "start": 0.0,
+      "gain": 0.26,
+      "duckDb": -10.0,
+      "loop": true
+    }
+  ]
+}

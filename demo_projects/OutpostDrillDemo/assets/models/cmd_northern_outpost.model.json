@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "cmd_northern_outpost",
+  "name": "Командир северного поста",
+  "category": "character",
+  "version": "1.0.0",
+  "basePreset": "commander",
+  "tags": [
+    "military",
+    "winter",
+    "commander",
+    "ushanka"
+  ],
+  "defaultVoice": {
+    "voice": "ru_RU-dmitri-medium",
+    "rate": "+0%",
+    "pitch": "+0Hz"
+  },
+  "config": {
+    "skin": "#D9AE90",
+    "coat": "#303A33",
+    "vest": "#212722",
+    "pants": "#262E28",
+    "boots": "#181A1B",
+    "headgear": "ushanka",
+    "headgearColor": "#3C433C",
+    "headgearTrim": "#232624",
+    "patchText": "CMD",
+    "patchColor": "#D4B562",
+    "handItem": "radio",
+    "stubble": true,
+    "proportions": {
+      "shoulderW": 1.12,
+      "torsoH": 1.02,
+      "headScale": 1.0,
+      "heightScale": 1.05
+    }
+  },
+  "customLayers": [
+    {
+      "bone": "torso",
+      "shapes": [
+        {
+          "type": "rect",
+          "x": -26,
+          "y": -86,
+          "w": 10,
+          "h": 20,
+          "fill": "#171B1A",
+          "stroke": "#2E3432",
+          "lineWidth": 1.0
+        },
+        {
+          "type": "circle",
+          "x": -21,
+          "y": -81,
+          "r": 2.4,
+          "fill": "#52E082",
+          "angryFill": "#E14E48",
+          "pulse": true
+        }
+      ]
+    }
+  ],
+  "previewImage": "cmd_northern_outpost.png"
+}

@@ -1,0 +1,36 @@
+{
+  "commander": {
+    "id": "commander",
+    "preset": "commander",
+    "name": "Командир",
+    "x": 620,
+    "y": 830,
+    "scale": 1.18,
+    "facing": 1,
+    "coat": "#303A33",
+    "vest": "#212722",
+    "patchText": "CMD",
+    "patchColor": "#D4B562",
+    "headgear": "ushanka",
+    "handItem": "radio",
+    "stubble": true
+  },
+  "recruit": {
+    "id": "recruit",
+    "preset": "recruit",
+    "name": "Рядовой Волков",
+    "x": 1270,
+    "y": 835,
+    "scale": 1.09,
+    "facing": -1,
+    "coat": "#3E4A3E",
+    "vest": "#2A312A",
+    "patchText": "04",
+    "patchColor": "#7EBA8A",
+    "headgear": "helmet",
+    "nvg": true,
+    "nvgGlow": "#5CFF8D",
+    "handItem": "none",
+    "stubble": false
+  }
+}

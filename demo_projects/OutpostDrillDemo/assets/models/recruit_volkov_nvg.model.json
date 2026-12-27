@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "recruit_volkov_nvg",
+  "name": "Рядовой Волков (ПНВ)",
+  "category": "character",
+  "version": "1.0.0",
+  "basePreset": "recruit",
+  "tags": [
+    "military",
+    "winter",
+    "recruit",
+    "nvg"
+  ],
+  "defaultVoice": {
+    "voice": "ru_RU-denis-medium",
+    "rate": "+0%",
+    "pitch": "+0Hz"
+  },
+  "config": {
+    "skin": "#E3BFA5",
+    "coat": "#3E4A3E",
+    "vest": "#2A312A",
+    "pants": "#2E372E",
+    "boots": "#191B1C",
+    "headgear": "helmet",
+    "headgearColor": "#3E483C",
+    "patchText": "04",
+    "patchColor": "#7EBA8A",
+    "nvg": true,
+    "nvgGlow": "#5CFF8D",
+    "handItem": "none",
+    "stubble": false,
+    "proportions": {
+      "shoulderW": 0.96,
+      "torsoH": 0.98,
+      "headScale": 1.02,
+      "heightScale": 0.97
+    }
+  },
+  "customLayers": [
+    {
+      "bone": "torso",
+      "shapes": [
+        {
+          "type": "roundRect",
+          "x": -20,
+          "y": -100,
+          "w": 40,
+          "h": 14,
+          "r": 5,
+          "fill": "#2B353B",
+          "stroke": "#14191D",
+          "lineWidth": 1.4
+        }
+      ]
+    }
+  ],
+  "previewImage": "recruit_volkov_nvg.png"
+}
