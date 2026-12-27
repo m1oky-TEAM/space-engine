@@ -47,11 +47,13 @@ libs/silero/
 
 # Generated demo media, renders & temporary QA/export artifacts
 demo_projects/**/*.mp4
+demo_projects/**/*.mp3
 demo_projects/**/*.wav
 demo_projects/**/audio/lipsync.json
 demo_projects/**/audio/subtitles.json
 demo_projects/**/audio/breaths.json
 _qa_tmp/
+_qa_report.json
 _verify_tmp/
 _screenshots_tmp/
 chunks_tmp/
